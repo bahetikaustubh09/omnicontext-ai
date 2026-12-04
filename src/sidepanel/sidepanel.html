@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniContext AI Pro</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-row">
+      <div class="brand-title">
+        <div class="logo-orb">⚡</div>
+        <div>
+          <h1>OmniContext <span class="pro-badge">PRO v2.5</span></h1>
+          <p class="subtitle">Universal AI Memory · Exporter · Context Switcher</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnCopyQuickContext" class="icon-btn" title="1-Click Copy Compressed Context to Clipboard">📋</button>
+        <button id="btnRefreshChat" class="icon-btn" title="Re-scan Active Tab">🔄</button>
+      </div>
+    </div>
+
+    <div class="telemetry-card">
+      <div class="telemetry-top">
+        <span id="platformBadge" class="platform-badge">Detecting...</span>
+        <span id="tokenStats" class="token-stats">0 msgs · 0 tokens</span>
+      </div>
+      <div id="chatTitle" class="chat-title">Open any AI chat tab to extract context</div>
+
+      <div class="savings-bar-wrap">
+        <div class="savings-labels">
+          <span id="compressionStatsText">🗜️ Smart CCMF: ~70% token reduction ready</span>
+          <span id="contextFitBadge" class="fit-pill">Fits All Models ✓</span>
+        </div>
+        <div class="progress-track">
+          <div id="compressionProgressBar" class="progress-fill" style="width: 32%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="tab-nav">
+      <button class="tab-btn active" data-tab="tab-export">📥 Export</button>
+      <button class="tab-btn" data-tab="tab-switch">🔀 Switch</button>
+      <button class="tab-btn" data-tab="tab-search">🧠 Vault</button>
+      <button class="tab-btn" data-tab="tab-teach">⚙️ AI/Site</button>
+    </nav>
+  </header>
+
+  <main class="app-body">
+    <section id="tab-export" class="tab-pane active">
+      <div id="arenaBattleCard" class="card arena-card hidden">
+        <div class="card-header">⚔️ Arena Side-by-Side Battle Detected</div>
+        <p class="card-desc">Select which model path to extract or carry forward:</p>
+        <div class="radio-group">
+          <label><input type="radio" name="arenaChoice" value="both" checked /> Export Both (Comparison)</label>
+          <label><input type="radio" name="arenaChoice" value="model_a" /> 🏆 Winner: Model A Only</label>
+          <label><input type="radio" name="arenaChoice" value="model_b" /> 🏆 Winner: Model B Only</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <span class="card-header">🧠 Executive Context Brief</span>
+          <button id="btnGenerateSummary" class="mini-btn">✨ Summarize</button>
+        </div>
+        <pre id="summaryBox" class="summary-box">Click "✨ Summarize" to generate a structured brief (Objective, Code Files, Latest State)...</pre>
+      </div>
+
+      <div class="section-row">
+        <span class="section-label">Export Formats (Auto-indexed in Vault)</span>
+        <label class="tiny-toggle" title="Add Obsidian/Notion YAML Frontmatter">
+          <input type="checkbox" id="chkYamlFrontmatter" checked />
+          <span>+YAML</span>
+        </label>
+      </div>
+
+      <div class="format-grid">
+        <button id="btnExportJson" class="format-card">
+          <div class="format-icon">🗃️</div>
+          <div class="format-info">
+            <strong>CCMF JSON</strong>
+            <span>70% smaller · AI Import</span>
+          </div>
+        </button>
+
+        <button id="btnExportMd" class="format-card">
+          <div class="format-icon">📝</div>
+          <div class="format-info">
+            <strong>Markdown (.MD)</strong>
+            <span>Rich AST + Obsidian ready</span>
+          </div>
+        </button>
+
+        <button id="btnExportZip" class="format-card">
+          <div class="format-icon">📦</div>
+          <div class="format-info">
+            <strong>Full ZIP Bundle</strong>
+            <span>Images + Active Codebase</span>
+          </div>
+        </button>
+
+        <button id="btnExportCsv" class="format-card">
+          <div class="format-icon">📊</div>
+          <div class="format-info">
+            <strong>CSV Dataset</strong>
+            <span>Pipelines & Spreadsheets</span>
+          </div>
+        </button>
+
+        <button id="btnExportCursorRules" class="format-card">
+          <div class="format-icon">💻</div>
+          <div class="format-info">
+            <strong>.cursorrules</strong>
+            <span>For Cursor / Windsurf IDE</span>
+          </div>
+        </button>
+
+        <button id="btnExportPdf" class="format-card">
+          <div class="format-icon">📄</div>
+          <div class="format-info">
+            <strong>Polished PDF</strong>
+            <span>Print-ready HTML report</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <span class="card-header">☑️ Cherry-Pick Specific Turns</span>
+          <div class="mini-actions">
+            <button id="btnSelectAll" class="link-btn">All</button> ·
+            <button id="btnSelectNone" class="link-btn">None</button>
+          </div>
+        </div>
+        <div id="messageList" class="message-list">
+          <div class="empty-hint">No messages loaded yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-switch" class="tab-pane">
+      <div class="card">
+        <div class="card-header">📌 Pinned Rules & Memory (Injected First)</div>
+        <div id="pinnedNotesList" class="tags-container"></div>
+        <div class="input-row">
+          <input type="text" id="inputNewNote" placeholder="Pin rule (e.g. Prefer functional components)..." />
+          <button id="btnAddNote" class="mini-btn">+ Pin</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">✍️ Continuation Prompt & Presets</div>
+        <div class="preset-pills">
+          <button class="preset-chip" data-prompt="Continue from where we left off — focus on fixing the bug/issue first.">🐛 Fix Bug</button>
+          <button class="preset-chip" data-prompt="Review the architecture and active code above, then suggest performance optimizations.">⚡ Optimize</button>
+          <button class="preset-chip" data-prompt="Continue implementing the next phase of this feature with complete production code.">🏗️ Continue Build</button>
+          <button class="preset-chip" data-prompt="Provide a second opinion and critique the solution in the context above.">🔬 Critique</button>
+        </div>
+        <textarea id="inputOpeningPrompt" rows="2" placeholder="Continue from where we left off..."></textarea>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <span class="card-header">🗜️ Compression & Privacy Shield</span>
+          <button id="btnPreviewPayload" class="link-btn">👁️ Preview Context</button>
+        </div>
+        <select id="selectCompression" class="full-select">
+          <option value="ultra_ccmf">Ultra CCMF (~70% token reduction · Best for Claude/GPT)</option>
+          <option value="balanced" selected>Balanced (Decisions + Active Code + Last 6 turns)</option>
+          <option value="raw">Raw Full Markdown Transcript (0% reduction)</option>
+        </select>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkRedactSecrets" checked />
+          <span>🛡️ Auto-redact API Keys, JWTs, .env secrets & emails</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkAutoSubmit" checked />
+          <span>⚡ Auto-submit prompt on destination AI</span>
+        </label>
+      </div>
+
+      <div class="section-label">Destination AI (Select 1 or Broadcast to Multiple)</div>
+      <div id="platformSwitchGrid" class="platform-grid"></div>
+
+      <button id="btnBroadcastSwitch" class="cta-btn">
+        🚀 Switch & Auto-Inject Context Now
+      </button>
+    </section>
+
+    <section id="tab-search" class="tab-pane">
+      <div class="search-bar-wrap">
+        <input type="text" id="inputSemanticSearch" placeholder="🔍 Semantic search (e.g. 'React useEffect memory leak')..." />
+      </div>
+
+      <div class="filter-bar">
+        <select id="filterPlatform" class="mini-select">
+          <option value="all">All Platforms</option>
+          <option value="chatgpt">🤖 ChatGPT</option>
+          <option value="claude">🔮 Claude</option>
+          <option value="gemini">✨ Gemini</option>
+          <option value="deepseek">🔬 DeepSeek</option>
+          <option value="lmarena">⚔️ Arena AI</option>
+          <option value="design_arena">🎨 Design Arena</option>
+        </select>
+        <label class="chip-toggle">
+          <input type="checkbox" id="filterHasCode" />
+          <span>💻 Code</span>
+        </label>
+        <button id="btnScanFolder" class="mini-btn" title="Auto-index local exports folder">📁 Sync Folder</button>
+      </div>
+
+      <div id="vaultCountLabel" class="section-label">0 conversations indexed locally</div>
+      <div id="vaultResultsList" class="vault-list"></div>
+    </section>
+
+    <section id="tab-teach" class="tab-pane">
+      <div class="card">
+        <div class="card-header">🎯 2-Click Visual Website Trainer</div>
+        <p class="card-desc">Using a brand-new or custom AI website? Click below, then click 1 User message and 1 AI response on the page.</p>
+        <button id="btnStartVisualPicker" class="secondary-btn">✨ Teach OmniContext This Website</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">🦙 Local Ollama LLM (100% Free & Offline)</div>
+        <p class="card-desc">Connect local Ollama for AI summaries:</p>
+        <input type="text" id="inputOllamaUrl" value="http://localhost:11434/api/generate" />
+        <input type="text" id="inputOllamaModel" value="llama3.2" placeholder="Model (e.g. llama3.2, deepseek-r1)" style="margin-top:6px;" />
+      </div>
+
+      <div class="card">
+        <div class="card-header">🔑 Optional Cloud API (OpenAI / Groq / OpenRouter)</div>
+        <p class="card-desc">Stored 100% locally in your browser:</p>
+        <input type="text" id="inputCloudApiUrl" value="https://api.openai.com/v1/chat/completions" placeholder="API Endpoint URL" />
+        <input type="password" id="inputCloudApiKey" placeholder="sk-... (Optional API Key)" style="margin-top:6px;" />
+        <input type="text" id="inputCloudModel" value="gpt-4o-mini" placeholder="Model ID" style="margin-top:6px;" />
+        <button id="btnSaveLlmConfig" class="secondary-btn" style="margin-top:8px;">💾 Save AI Engine Settings</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="previewModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <strong>👁️ Context Payload Preview</strong>
+        <button id="btnClosePreview" class="icon-btn">✕</button>
+      </div>
+      <textarea id="previewTextarea" rows="14"></textarea>
+      <div class="modal-actions">
+        <button id="btnCopyPreview" class="mini-btn">📋 Copy to Clipboard</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <span id="statusToast">🔒 Zero servers · Shortcut: Ctrl+Shift+E</span>
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
