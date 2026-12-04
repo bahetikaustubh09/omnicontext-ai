@@ -2,21 +2,35 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OmniContext AI Pro Report</title>
+  <title>OmniContext AI Pro - Chat Export</title>
   <link rel="stylesheet" href="export.css">
 </head>
 <body>
-  <div class="no-print top-bar">
-    <div class="brand">⚡ <strong>OmniContext AI Pro</strong> — Print & PDF Center</div>
-    <div class="actions">
-      <button id="btn-save-pdf" class="btn-pdf">🖨️ Save as PDF / Print (Ctrl+P)</button>
-      <button id="btn-close" class="btn-close">✕ Close Tab</button>
+  <div id="export-toolbar" class="no-print">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span style="font-size:22px;">⚡</span>
+      <strong style="font-size:16px; color:#2563eb;">OmniContext AI Pro</strong>
+      <span id="turn-badge" style="background:#e0e7ff; color:#3730a3; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600;">Loading...</span>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button id="btn-print" style="background:#2563eb; color:#fff; border:none; padding:8px 16px; border-radius:6px; font-weight:600; cursor:pointer;">🖨️ Print / Save as PDF</button>
+      <button id="btn-html" style="background:#fff; border:1px solid #cbd5e1; padding:8px 16px; border-radius:6px; font-weight:600; cursor:pointer;">📥 Download HTML</button>
+      <button id="btn-close" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:8px 16px; border-radius:6px; font-weight:600; cursor:pointer;">✖ Close</button>
     </div>
   </div>
-  <div id="export-content" class="report-container">
-    <div class="loading" style="text-align:center;padding:50px;color:#64748b;">Loading conversation data...</div>
+
+  <div class="no-print" style="background:#eff6ff; border-bottom:1px solid #bfdbfe; color:#1e40af; padding:8px 24px; font-size:12.5px; text-align:center;">
+    💡 Tip: In print preview, select <strong>Destination: Save as PDF</strong> and check <strong>Background graphics</strong>.
   </div>
+
+  <main style="max-width:900px; margin:30px auto; padding:0 20px 60px 20px;">
+    <div id="loading" style="text-align:center; padding:80px 20px; color:#64748b;">
+      <h2>Generating High-Fidelity Document...</h2>
+      <p>Formatting dialogue turns and code blocks.</p>
+    </div>
+    <div id="content" style="display:none;"></div>
+  </main>
+
   <script src="export.js"></script>
 </body>
 </html>
