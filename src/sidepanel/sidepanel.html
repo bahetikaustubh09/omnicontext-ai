@@ -1,262 +1,243 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OmniContext AI Pro</title>
-  <link rel="stylesheet" href="sidepanel.css" />
+  <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
   <header class="app-header">
-    <div class="brand-row">
-      <div class="brand-title">
-        <div class="logo-orb">⚡</div>
-        <div>
-          <h1>OmniContext <span class="pro-badge">PRO v2.5</span></h1>
-          <p class="subtitle">Universal AI Memory · Exporter · Context Switcher</p>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button id="btnCopyQuickContext" class="icon-btn" title="1-Click Copy Compressed Context to Clipboard">📋</button>
-        <button id="btnRefreshChat" class="icon-btn" title="Re-scan Active Tab">🔄</button>
+    <div class="header-branding">
+      <div class="logo-badge">⚡</div>
+      <div class="logo-title">
+        <h1>OmniContext AI <span class="pro-tag">PRO v2.5</span></h1>
+        <p class="subtitle">Universal Context Switcher & Vault</p>
       </div>
     </div>
-
-    <div class="telemetry-card">
-      <div class="telemetry-top">
-        <span id="platformBadge" class="platform-badge">Detecting...</span>
-        <span id="tokenStats" class="token-stats">0 msgs · 0 tokens</span>
-      </div>
-      <div id="chatTitle" class="chat-title">Open any AI chat tab to extract context</div>
-
-      <div class="savings-bar-wrap">
-        <div class="savings-labels">
-          <span id="compressionStatsText">🗜️ Smart CCMF: ~70% token reduction ready</span>
-          <span id="contextFitBadge" class="fit-pill">Fits All Models ✓</span>
-        </div>
-        <div class="progress-track">
-          <div id="compressionProgressBar" class="progress-fill" style="width: 32%;"></div>
-        </div>
-      </div>
-    </div>
-
-    <nav class="tab-nav">
-      <button class="tab-btn active" data-tab="tab-export">📥 Export</button>
-      <button class="tab-btn" data-tab="tab-switch">🔀 Switch</button>
-      <button class="tab-btn" data-tab="tab-search">🧠 Vault</button>
-      <button class="tab-btn" data-tab="tab-teach">⚙️ AI/Site</button>
-    </nav>
+    <button id="btn-refresh" class="btn-icon" title="Rescan Active Tab">🔄</button>
   </header>
 
-  <main class="app-body">
-    <section id="tab-export" class="tab-pane active">
-      <div id="arenaBattleCard" class="card arena-card hidden">
-        <div class="card-header">⚔️ Arena Side-by-Side Battle Detected</div>
-        <p class="card-desc">Select which model path to extract or carry forward:</p>
-        <div class="radio-group">
-          <label><input type="radio" name="arenaChoice" value="both" checked /> Export Both (Comparison)</label>
-          <label><input type="radio" name="arenaChoice" value="model_a" /> 🏆 Winner: Model A Only</label>
-          <label><input type="radio" name="arenaChoice" value="model_b" /> 🏆 Winner: Model B Only</label>
+  <!-- NAVIGATION TABS -->
+  <nav class="tab-bar">
+    <button id="tab-export" class="tab-btn active" data-tab="export">📦 Export</button>
+    <button id="tab-switch" class="tab-btn" data-tab="switch">🔄 Switch</button>
+    <button id="tab-vault" class="tab-btn" data-tab="vault">🧠 Vault</button>
+    <button id="tab-sites" class="tab-btn" data-tab="sites">⚙️ AI / Sites</button>
+  </nav>
+
+  <!-- VIEW 1: EXPORT -->
+  <section id="view-export" class="view-panel active">
+    <!-- Active Chat Overview Card -->
+    <div class="card session-card">
+      <div class="session-card-header">
+        <span id="platform-badge" class="badge-platform">NO ACTIVE CHAT</span>
+        <span id="stat-turns" class="stat-pill">0 turns</span>
+      </div>
+      <h2 id="chat-title" class="session-title">Scanning active conversation...</h2>
+      <div class="session-metrics">
+        <span id="stat-words">0 words</span> • <span id="stat-tokens">~0 tokens</span>
+      </div>
+    </div>
+
+    <!-- LMSYS Arena Selector (Dynamically shown on Arena battles) -->
+    <div id="arena-choice-group" class="card arena-card" style="display: none;">
+      <label class="section-label">⚔️ Arena Battle Model Filter</label>
+      <select id="arena-choice" class="select-field">
+        <option value="both" selected>Export Both Models (Comparison)</option>
+        <option value="model_a">Winner: Model A Only</option>
+        <option value="model_b">Winner: Model B Only</option>
+      </select>
+    </div>
+
+    <!-- Token Compression & Options -->
+    <div class="card">
+      <label class="section-label">🗜️ Token Compression Profile (CCMF v2.0)</label>
+      <select id="compression-level" class="select-field">
+        <option value="balanced" selected>Balanced (~50% Reduction, Last 6 Turns + Code)</option>
+        <option value="ultra_ccmf">Ultra CCMF (~70% Reduction, Last 3 Turns + State)</option>
+        <option value="raw">Raw Context (0% Reduction, Full Markdown)</option>
+      </select>
+
+      <div class="compression-stats">
+        <div class="comp-meter-wrapper">
+          <div id="comp-bar" class="comp-meter-bar" style="width: 50%;"></div>
+        </div>
+        <div class="comp-legend">
+          <span>Orig: <strong id="comp-orig-tokens">0</strong></span>
+          <span>Reduced: <strong id="comp-reduced-tokens">0</strong></span>
+          <span class="badge-discount">⚡ <strong id="comp-pct">50%</strong> Saved</span>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header-row">
-          <span class="card-header">🧠 Executive Context Brief</span>
-          <button id="btnGenerateSummary" class="mini-btn">✨ Summarize</button>
-        </div>
-        <pre id="summaryBox" class="summary-box">Click "✨ Summarize" to generate a structured brief (Objective, Code Files, Latest State)...</pre>
+      <div class="checkbox-row">
+        <label><input type="checkbox" id="opt-redact" checked> 🔒 Privacy Shield (Redact API Keys & Secrets)</label>
       </div>
-
-      <div class="section-row">
-        <span class="section-label">Export Formats (Auto-indexed in Vault)</span>
-        <label class="tiny-toggle" title="Add Obsidian/Notion YAML Frontmatter">
-          <input type="checkbox" id="chkYamlFrontmatter" checked />
-          <span>+YAML</span>
-        </label>
+      <div class="checkbox-row">
+        <label><input type="checkbox" id="opt-frontmatter" checked> 📝 Include Obsidian/Notion YAML Frontmatter</label>
       </div>
-
-      <div class="format-grid">
-        <button id="btnExportJson" class="format-card">
-          <div class="format-icon">🗃️</div>
-          <div class="format-info">
-            <strong>CCMF JSON</strong>
-            <span>70% smaller · AI Import</span>
-          </div>
-        </button>
-
-        <button id="btnExportMd" class="format-card">
-          <div class="format-icon">📝</div>
-          <div class="format-info">
-            <strong>Markdown (.MD)</strong>
-            <span>Rich AST + Obsidian ready</span>
-          </div>
-        </button>
-
-        <button id="btnExportZip" class="format-card">
-          <div class="format-icon">📦</div>
-          <div class="format-info">
-            <strong>Full ZIP Bundle</strong>
-            <span>Images + Active Codebase</span>
-          </div>
-        </button>
-
-        <button id="btnExportCsv" class="format-card">
-          <div class="format-icon">📊</div>
-          <div class="format-info">
-            <strong>CSV Dataset</strong>
-            <span>Pipelines & Spreadsheets</span>
-          </div>
-        </button>
-
-        <button id="btnExportCursorRules" class="format-card">
-          <div class="format-icon">💻</div>
-          <div class="format-info">
-            <strong>.cursorrules</strong>
-            <span>For Cursor / Windsurf IDE</span>
-          </div>
-        </button>
-
-        <button id="btnExportPdf" class="format-card">
-          <div class="format-icon">📄</div>
-          <div class="format-info">
-            <strong>Polished PDF</strong>
-            <span>Print-ready HTML report</span>
-          </div>
-        </button>
+      <div class="checkbox-row">
+        <label><input type="checkbox" id="opt-thinking" checked> 🧠 Include Extended Thinking Traces</label>
       </div>
+    </div>
 
-      <div class="card">
-        <div class="card-header-row">
-          <span class="card-header">☑️ Cherry-Pick Specific Turns</span>
-          <div class="mini-actions">
-            <button id="btnSelectAll" class="link-btn">All</button> ·
-            <button id="btnSelectNone" class="link-btn">None</button>
-          </div>
-        </div>
-        <div id="messageList" class="message-list">
-          <div class="empty-hint">No messages loaded yet.</div>
+    <!-- Cherry Pick Messages -->
+    <div class="card">
+      <div class="card-header-flex">
+        <label class="section-label">🎯 Cherry-Pick Turns</label>
+        <div class="btn-group-mini">
+          <button id="btn-select-all" class="btn-link">All</button>
+          <span>•</span>
+          <button id="btn-select-none" class="btn-link">None</button>
         </div>
       </div>
-    </section>
+      <div id="cherry-pick-container" class="cherry-pick-list">
+        <p class="empty-state">No messages loaded yet.</p>
+      </div>
+    </div>
 
-    <section id="tab-switch" class="tab-pane">
-      <div class="card">
-        <div class="card-header">📌 Pinned Rules & Memory (Injected First)</div>
-        <div id="pinnedNotesList" class="tags-container"></div>
-        <div class="input-row">
-          <input type="text" id="inputNewNote" placeholder="Pin rule (e.g. Prefer functional components)..." />
-          <button id="btnAddNote" class="mini-btn">+ Pin</button>
-        </div>
+    <!-- Export Action Buttons -->
+    <div class="action-grid">
+      <button id="btn-export-md" class="btn btn-primary">📄 Export Markdown (.md)</button>
+      <button id="btn-export-zip" class="btn btn-secondary">🗂️ Full ZIP Bundle (.zip)</button>
+      <button id="btn-export-json" class="btn btn-secondary">⚡ CCMF Memory (.json)</button>
+      <button id="btn-export-csv" class="btn btn-secondary">📊 Dataset Table (.csv)</button>
+      <button id="btn-export-cursor" class="btn btn-secondary">🤖 IDE .cursorrules.md</button>
+      <button id="btn-export-pdf" class="btn btn-secondary">🖨️ Print / PDF</button>
+    </div>
+  </section>
+
+  <!-- VIEW 2: SWITCH CONTEXT -->
+  <section id="view-switch" class="view-panel">
+    <div class="card">
+      <label class="section-label">🎯 Destination AI Platform</label>
+      <select id="dest-platform" class="select-field">
+        <option value="claude" selected>Anthropic Claude</option>
+        <option value="chatgpt">OpenAI ChatGPT</option>
+        <option value="gemini">Google Gemini</option>
+        <option value="deepseek">DeepSeek AI</option>
+        <option value="grok">xAI Grok</option>
+        <option value="perplexity">Perplexity AI</option>
+        <option value="copilot">Microsoft Copilot</option>
+        <option value="openwebui">Local OpenWebUI</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <label class="section-label">📌 Pinned Rules / Architectural Directives</label>
+      <textarea id="pinned-rules" class="textarea-field" rows="3" placeholder="Always write TypeScript. No placeholder comments. Never remove type definitions."></textarea>
+    </div>
+
+    <div class="card">
+      <label class="section-label">🚀 Continuation Directive</label>
+      <div class="preset-chips-row">
+        <button class="preset-chip" data-prompt="Fix the bug identified in the latest code output. Provide the corrected file only.">🐛 Fix Bug</button>
+        <button class="preset-chip" data-prompt="Continue building the next feature step based on the established architecture.">🔨 Continue</button>
+        <button class="preset-chip" data-prompt="Optimize this code for execution speed and lower memory usage.">⚡ Optimize</button>
+        <button class="preset-chip" data-prompt="Critique this architecture and identify security or scalability issues.">🔍 Critique</button>
+      </div>
+      <textarea id="opening-prompt" class="textarea-field" rows="3" placeholder="What should the destination AI do next with this context?"></textarea>
+
+      <div class="checkbox-row" style="margin-top: 10px;">
+        <label><input type="checkbox" id="auto-submit-toggle"> ⚡ Auto-submit prompt on injection</label>
+      </div>
+    </div>
+
+    <div class="action-grid-dual">
+      <button id="btn-preview-switch" class="btn btn-secondary">👁️ Preview Payload</button>
+      <button id="btn-switch-now" class="btn btn-primary">🚀 Switch & Open Tab</button>
+    </div>
+  </section>
+
+  <!-- VIEW 3: VAULT -->
+  <section id="view-vault" class="view-panel">
+    <div class="vault-search-row">
+      <input type="text" id="vault-search" class="input-field" placeholder="🔎 Search memories, code, topics...">
+      <select id="vault-platform-filter" class="select-field select-compact">
+        <option value="all">All</option>
+        <option value="chatgpt">ChatGPT</option>
+        <option value="claude">Claude</option>
+        <option value="gemini">Gemini</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="lmarena">LMSYS Arena</option>
+      </select>
+    </div>
+
+    <div class="vault-sub-toolbar">
+      <label><input type="checkbox" id="vault-code-only"> 💻 Code Only</label>
+      <span id="vault-total-count" class="stat-pill">0 items</span>
+      <button id="btn-scan-folder" class="btn-link">📁 Scan Local Folder</button>
+    </div>
+
+    <div id="vault-entries-list" class="vault-entries-container">
+      <p class="empty-state">No saved conversations in Vault yet.</p>
+    </div>
+  </section>
+
+  <!-- VIEW 4: AI & CUSTOM SITES -->
+  <section id="view-sites" class="view-panel">
+    <div class="card">
+      <label class="section-label">🧠 AI Summarizer Engine</label>
+      <select id="ai-provider" class="select-field">
+        <option value="offline" selected>Instant Offline Heuristic (Zero latency)</option>
+        <option value="ollama">Local Ollama LLM</option>
+        <option value="cloud">Cloud OpenAI-Compatible API</option>
+        <option value="chrome_nano">Chrome Built-in Gemini Nano</option>
+      </select>
+
+      <div class="input-group">
+        <label>Endpoint / Base URL</label>
+        <input type="text" id="ai-endpoint" class="input-field" placeholder="http://localhost:11434">
       </div>
 
-      <div class="card">
-        <div class="card-header">✍️ Continuation Prompt & Presets</div>
-        <div class="preset-pills">
-          <button class="preset-chip" data-prompt="Continue from where we left off — focus on fixing the bug/issue first.">🐛 Fix Bug</button>
-          <button class="preset-chip" data-prompt="Review the architecture and active code above, then suggest performance optimizations.">⚡ Optimize</button>
-          <button class="preset-chip" data-prompt="Continue implementing the next phase of this feature with complete production code.">🏗️ Continue Build</button>
-          <button class="preset-chip" data-prompt="Provide a second opinion and critique the solution in the context above.">🔬 Critique</button>
-        </div>
-        <textarea id="inputOpeningPrompt" rows="2" placeholder="Continue from where we left off..."></textarea>
+      <div class="input-group">
+        <label>API Key (Optional / Cloud only)</label>
+        <input type="password" id="ai-api-key" class="input-field" placeholder="sk-...">
       </div>
 
-      <div class="card">
-        <div class="card-header-row">
-          <span class="card-header">🗜️ Compression & Privacy Shield</span>
-          <button id="btnPreviewPayload" class="link-btn">👁️ Preview Context</button>
-        </div>
-        <select id="selectCompression" class="full-select">
-          <option value="ultra_ccmf">Ultra CCMF (~70% token reduction · Best for Claude/GPT)</option>
-          <option value="balanced" selected>Balanced (Decisions + Active Code + Last 6 turns)</option>
-          <option value="raw">Raw Full Markdown Transcript (0% reduction)</option>
-        </select>
-
-        <label class="checkbox-row">
-          <input type="checkbox" id="chkRedactSecrets" checked />
-          <span>🛡️ Auto-redact API Keys, JWTs, .env secrets & emails</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="chkAutoSubmit" checked />
-          <span>⚡ Auto-submit prompt on destination AI</span>
-        </label>
+      <div class="input-group">
+        <label>Model Name</label>
+        <input type="text" id="ai-model" class="input-field" placeholder="llama3.2 or gpt-4o-mini">
       </div>
 
-      <div class="section-label">Destination AI (Select 1 or Broadcast to Multiple)</div>
-      <div id="platformSwitchGrid" class="platform-grid"></div>
-
-      <button id="btnBroadcastSwitch" class="cta-btn">
-        🚀 Switch & Auto-Inject Context Now
-      </button>
-    </section>
-
-    <section id="tab-search" class="tab-pane">
-      <div class="search-bar-wrap">
-        <input type="text" id="inputSemanticSearch" placeholder="🔍 Semantic search (e.g. 'React useEffect memory leak')..." />
+      <div class="action-grid-dual" style="margin-top: 12px;">
+        <button id="btn-save-ai" class="btn btn-secondary">💾 Save Settings</button>
+        <button id="btn-test-ai" class="btn btn-primary">🧪 Test Connection</button>
       </div>
+      <div id="ai-status-msg" class="status-msg"></div>
+    </div>
 
-      <div class="filter-bar">
-        <select id="filterPlatform" class="mini-select">
-          <option value="all">All Platforms</option>
-          <option value="chatgpt">🤖 ChatGPT</option>
-          <option value="claude">🔮 Claude</option>
-          <option value="gemini">✨ Gemini</option>
-          <option value="deepseek">🔬 DeepSeek</option>
-          <option value="lmarena">⚔️ Arena AI</option>
-          <option value="design_arena">🎨 Design Arena</option>
-        </select>
-        <label class="chip-toggle">
-          <input type="checkbox" id="filterHasCode" />
-          <span>💻 Code</span>
-        </label>
-        <button id="btnScanFolder" class="mini-btn" title="Auto-index local exports folder">📁 Sync Folder</button>
+    <div class="card">
+      <label class="section-label">🎯 2-Click Visual Site Trainer</label>
+      <p class="help-text">Teach OmniContext any unknown AI web app by clicking 1 user bubble and 1 AI response bubble.</p>
+      <button id="btn-train-site" class="btn btn-primary" style="width: 100%; margin-top: 8px;">🎯 Train Custom AI Site</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header-flex">
+        <label class="section-label">📋 Trained Custom Sites</label>
+        <button id="btn-clear-rules" class="btn-link">Clear All</button>
       </div>
-
-      <div id="vaultCountLabel" class="section-label">0 conversations indexed locally</div>
-      <div id="vaultResultsList" class="vault-list"></div>
-    </section>
-
-    <section id="tab-teach" class="tab-pane">
-      <div class="card">
-        <div class="card-header">🎯 2-Click Visual Website Trainer</div>
-        <p class="card-desc">Using a brand-new or custom AI website? Click below, then click 1 User message and 1 AI response on the page.</p>
-        <button id="btnStartVisualPicker" class="secondary-btn">✨ Teach OmniContext This Website</button>
+      <div id="custom-rules-list" class="rules-container">
+        <p class="empty-state">No custom sites trained yet.</p>
       </div>
+    </div>
+  </section>
 
-      <div class="card">
-        <div class="card-header">🦙 Local Ollama LLM (100% Free & Offline)</div>
-        <p class="card-desc">Connect local Ollama for AI summaries:</p>
-        <input type="text" id="inputOllamaUrl" value="http://localhost:11434/api/generate" />
-        <input type="text" id="inputOllamaModel" value="llama3.2" placeholder="Model (e.g. llama3.2, deepseek-r1)" style="margin-top:6px;" />
-      </div>
-
-      <div class="card">
-        <div class="card-header">🔑 Optional Cloud API (OpenAI / Groq / OpenRouter)</div>
-        <p class="card-desc">Stored 100% locally in your browser:</p>
-        <input type="text" id="inputCloudApiUrl" value="https://api.openai.com/v1/chat/completions" placeholder="API Endpoint URL" />
-        <input type="password" id="inputCloudApiKey" placeholder="sk-... (Optional API Key)" style="margin-top:6px;" />
-        <input type="text" id="inputCloudModel" value="gpt-4o-mini" placeholder="Model ID" style="margin-top:6px;" />
-        <button id="btnSaveLlmConfig" class="secondary-btn" style="margin-top:8px;">💾 Save AI Engine Settings</button>
-      </div>
-    </section>
-  </main>
-
-  <div id="previewModal" class="modal-backdrop hidden">
-    <div class="modal-box">
+  <!-- MODAL: PREVIEW SWITCH PAYLOAD -->
+  <div id="modal-preview" class="modal-overlay">
+    <div class="modal-content">
       <div class="modal-header">
-        <strong>👁️ Context Payload Preview</strong>
-        <button id="btnClosePreview" class="icon-btn">✕</button>
+        <h3>Preview Switch Payload</h3>
+        <span id="modal-tokens-count" class="stat-pill">~0 tokens</span>
       </div>
-      <textarea id="previewTextarea" rows="14"></textarea>
+      <textarea id="modal-preview-text" class="modal-textarea" readonly></textarea>
       <div class="modal-actions">
-        <button id="btnCopyPreview" class="mini-btn">📋 Copy to Clipboard</button>
+        <button id="btn-copy-preview" class="btn btn-secondary">📋 Copy</button>
+        <button id="btn-close-modal" class="btn btn-primary">Close</button>
       </div>
     </div>
   </div>
-
-  <footer class="app-footer">
-    <span id="statusToast">🔒 Zero servers · Shortcut: Ctrl+Shift+E</span>
-  </footer>
 
   <script src="sidepanel.js"></script>
 </body>

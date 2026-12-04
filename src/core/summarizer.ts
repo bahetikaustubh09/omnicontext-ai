@@ -1,116 +1,212 @@
-import { Conversation, MessageTurn } from '../types';
-import { CompressionEngine } from './compression';
+import { Conversation, CCMFSchema } from '../types';
+
+export interface AISettings {
+  provider: 'offline' | 'ollama' | 'cloud' | 'chrome_nano';
+  apiKey: string;
+  endpoint: string;
+  model: string;
+}
+
+export interface SummaryResult {
+  executive_summary: string;
+  engine_used: string;
+  key_takeaways: string[];
+}
 
 export class ChatSummarizer {
-  public static async summarize(conv: Conversation): Promise<string> {
-    const transcript = conv.turns
-      .map(t => `[${t.role.toUpperCase()}]: ${t.content.slice(0, 600)}`)
-      .join('\n\n')
-      .slice(0, 6000);
-
-    if (!transcript.trim()) return 'No messages to summarize.';
-
-    const prompt = `Summarize this technical AI conversation into 3 concise bullet points: (1) Core Objective, (2) Key Decisions/Solutions, (3) Next Step:\n\n${transcript}`;
-
-    const settings = await this.getLlmSettings();
-
-    if (settings.apiKey && settings.apiUrl) {
-      try {
-        const res = await fetch(settings.apiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${settings.apiKey}`
-          },
-          body: JSON.stringify({
-            model: settings.model || 'gpt-4o-mini',
-            messages: [{ role: 'user', content: prompt }],
-            max_tokens: 250
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data.choices?.[0]?.message?.content;
-          if (reply) return reply.trim();
-        }
-      } catch {
-        // Fallback to local
-      }
-    }
-
-    if (settings.ollamaUrl) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch(settings.ollamaUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: settings.ollamaModel || 'llama3.2',
-            prompt,
-            stream: false
-          }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.response) return data.response.trim();
-        }
-      } catch {
-        // Fallback if Ollama isn't running
-      }
-    }
-
+  public static async getSettings(): Promise<AISettings> {
     try {
-      const windowAi = (window as unknown as { ai?: { languageModel?: { create: () => Promise<{ prompt: (text: string) => Promise<string> }> } } }).ai;
-      if (windowAi?.languageModel) {
-        const session = await windowAi.languageModel.create();
-        const result = await session.prompt(prompt);
-        if (result && result.trim()) return result.trim();
-      }
+      const data = await chrome.storage.local.get([
+        'aiProvider',
+        'aiApiKey',
+        'aiEndpoint',
+        'aiModel',
+        'summaryProvider',
+        'cloudApiKey',
+        'cloudApiUrl',
+        'cloudModel',
+        'ollamaEndpoint',
+        'ollamaModel'
+      ]);
+
+      return {
+        provider: data.aiProvider || data.summaryProvider || 'offline',
+        apiKey: data.aiApiKey || data.cloudApiKey || '',
+        endpoint: data.aiEndpoint || data.cloudApiUrl || data.ollamaEndpoint || 'http://localhost:11434',
+        model: data.aiModel || data.cloudModel || data.ollamaModel || 'llama3.2',
+      };
     } catch {
-      // Fallback to structured brief
+      return {
+        provider: 'offline',
+        apiKey: '',
+        endpoint: 'http://localhost:11434',
+        model: 'llama3.2',
+      };
     }
-
-    return this.buildStructuredBrief(conv.turns);
   }
 
-  private static buildStructuredBrief(turns: MessageTurn[]): string {
-    const userTurns = turns.filter(t => t.role === 'user');
-    const aiTurns = turns.filter(t => t.role !== 'user');
-    const codebase = CompressionEngine.extractActiveCodebase(turns);
-    const fileNames = Object.keys(codebase);
-
-    const initialGoal = userTurns[0]?.content.slice(0, 110).replace(/\n/g, ' ') || 'General Inquiry';
-    const latestState = aiTurns[aiTurns.length - 1]?.content.slice(0, 130).replace(/\n/g, ' ') || 'Pending response';
-
-    let brief = `🎯 Objective: "${initialGoal}..."\n`;
-    brief += `📊 Scope: ${turns.length} turns (${userTurns.length} prompts, ${aiTurns.length} responses).\n`;
-    if (fileNames.length > 0) {
-      brief += `💻 Active Code Files (${fileNames.length}): ${fileNames.slice(0, 4).join(', ')}\n`;
-    }
-    brief += `🔄 Latest State: "${latestState}..."`;
-    return brief;
-  }
-
-  private static getLlmSettings(): Promise<{
-    ollamaUrl?: string;
-    ollamaModel?: string;
-    apiUrl?: string;
-    apiKey?: string;
-    model?: string;
-  }> {
-    return new Promise(resolve => {
-      chrome.storage.local.get(['ollama_url', 'ollama_model', 'cloud_api_url', 'cloud_api_key', 'cloud_model'], res => {
-        resolve({
-          ollamaUrl: res.ollama_url,
-          ollamaModel: res.ollama_model,
-          apiUrl: res.cloud_api_url,
-          apiKey: res.cloud_api_key,
-          model: res.cloud_model
-        });
-      });
+  public static async saveSettings(settings: AISettings): Promise<void> {
+    await chrome.storage.local.set({
+      aiProvider: settings.provider,
+      aiApiKey: settings.apiKey,
+      aiEndpoint: settings.endpoint,
+      aiModel: settings.model,
+      summaryProvider: settings.provider,
+      cloudApiKey: settings.apiKey,
+      cloudApiUrl: settings.endpoint,
+      cloudModel: settings.model,
+      ollamaEndpoint: settings.endpoint,
+      ollamaModel: settings.model,
     });
+  }
+
+  public static async summarize(conv: Conversation): Promise<SummaryResult> {
+    const settings = await this.getSettings();
+
+    if (settings.provider === 'cloud' && settings.apiKey) {
+      try {
+        return await this.summarizeCloud(conv, settings);
+      } catch (e: any) {
+        console.warn('Cloud summary failed, falling back to offline:', e);
+      }
+    }
+
+    if (settings.provider === 'ollama') {
+      try {
+        return await this.summarizeOllama(conv, settings);
+      } catch (e: any) {
+        console.warn('Ollama summary failed, falling back to offline:', e);
+      }
+    }
+
+    if (settings.provider === 'chrome_nano' && typeof (window as any).ai !== 'undefined') {
+      try {
+        return await this.summarizeChromeNano(conv);
+      } catch (e: any) {
+        console.warn('Chrome Nano summary failed, falling back to offline:', e);
+      }
+    }
+
+    return this.buildStructuredBriefResult(conv);
+  }
+
+  public static buildStructuredBrief(conv: Conversation): { summary: string; takeaways: string[] } {
+    const res = this.buildStructuredBriefResult(conv);
+    return {
+      summary: res.executive_summary,
+      takeaways: res.key_takeaways,
+    };
+  }
+
+  private static buildStructuredBriefResult(conv: Conversation): SummaryResult {
+    const userTurns = conv.turns.filter((t) => t.role === 'user');
+    const aiTurns = conv.turns.filter((t) => t.role === 'assistant');
+
+    const firstUserQuery = userTurns[0]?.content.slice(0, 200).replace(/\n/g, ' ') || 'Initial conversation prompt';
+    const lastAiResponse = aiTurns[aiTurns.length - 1]?.content.slice(0, 200).replace(/\n/g, ' ') || 'Latest conclusion';
+
+    const codeFilesDetected: string[] = [];
+    conv.turns.forEach((t) => {
+      if (t.codeBlocks) {
+        t.codeBlocks.forEach((c) => {
+          if (c.filename && !codeFilesDetected.includes(c.filename)) {
+            codeFilesDetected.push(c.filename);
+          }
+        });
+      }
+    });
+
+    const takeaways: string[] = [
+      `Initial Objective: "${firstUserQuery}"`,
+      `Total Interaction Turns: ${conv.turns.length} (${userTurns.length} user prompts, ${aiTurns.length} AI responses)`,
+      codeFilesDetected.length > 0
+        ? `Active Code Artifacts: ${codeFilesDetected.join(', ')}`
+        : 'Discussion and solution analysis with direct inline answers',
+      `Current State: "${lastAiResponse}"`,
+    ];
+
+    const execSummary = `This session covers "${conv.title}" on ${conv.platform.toUpperCase()}. Focus: ${firstUserQuery}. Last state: ${lastAiResponse}.`;
+
+    return {
+      executive_summary: execSummary,
+      engine_used: 'Offline Heuristic Engine',
+      key_takeaways: takeaways,
+    };
+  }
+
+  private static async summarizeCloud(conv: Conversation, settings: AISettings): Promise<SummaryResult> {
+    const endpoint = settings.endpoint.includes('/chat/completions')
+      ? settings.endpoint
+      : `${settings.endpoint.replace(/\/+$/, '')}/v1/chat/completions`;
+
+    const promptText = `Summarize this conversation into 2 sentences and 3 bullet points:\n\n${conv.turns
+      .slice(-6)
+      .map((t) => `${t.role}: ${t.content.slice(0, 300)}`)
+      .join('\n')}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${settings.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: settings.model || 'gpt-4o-mini',
+        messages: [{ role: 'user', content: promptText }],
+        temperature: 0.3,
+      }),
+    });
+
+    if (!res.ok) throw new Error(`Cloud API returned status ${res.status}`);
+    const json = await res.json();
+    const content = json.choices?.[0]?.message?.content || '';
+
+    return {
+      executive_summary: content.slice(0, 300),
+      engine_used: `Cloud LLM (${settings.model})`,
+      key_takeaways: [content.slice(0, 150)],
+    };
+  }
+
+  private static async summarizeOllama(conv: Conversation, settings: AISettings): Promise<SummaryResult> {
+    const endpoint = `${settings.endpoint.replace(/\/+$/, '')}/api/generate`;
+    const promptText = `Summarize this conversation briefly:\n\n${conv.turns
+      .slice(-4)
+      .map((t) => `${t.role}: ${t.content.slice(0, 200)}`)
+      .join('\n')}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: settings.model || 'llama3.2',
+        prompt: promptText,
+        stream: false,
+      }),
+    });
+
+    if (!res.ok) throw new Error(`Ollama returned status ${res.status}`);
+    const json = await res.json();
+
+    return {
+      executive_summary: json.response?.slice(0, 300) || 'Summary generated by Ollama',
+      engine_used: `Local Ollama (${settings.model})`,
+      key_takeaways: [json.response?.slice(0, 150) || ''],
+    };
+  }
+
+  private static async summarizeChromeNano(conv: Conversation): Promise<SummaryResult> {
+    const session = await (window as any).ai.languageModel.create();
+    const prompt = `Summarize this chat in 2 sentences:\n${conv.turns
+      .slice(-4)
+      .map((t) => `${t.role}: ${t.content.slice(0, 200)}`)
+      .join('\n')}`;
+
+    const text = await session.prompt(prompt);
+    return {
+      executive_summary: text,
+      engine_used: 'Chrome Built-in Gemini Nano',
+      key_takeaways: [text.slice(0, 150)],
+    };
   }
 }
