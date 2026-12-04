@@ -62,7 +62,7 @@ class SidepanelApp {
     document.getElementById('btn-export-json')?.addEventListener('click', () => this.exportCCMF());
     document.getElementById('btn-export-csv')?.addEventListener('click', () => this.exportCSV());
     document.getElementById('btn-export-cursor')?.addEventListener('click', () => this.exportCursor());
-    document.getElementById('btn-export-pdf')?.addEventListener('click', () => window.print());
+    document.getElementById('btn-export-pdf')?.addEventListener('click', () => this.exportPDF());
 
     // Switch
     document.getElementById('btn-switch-now')?.addEventListener('click', () => this.executeSwitch());
@@ -154,7 +154,7 @@ class SidepanelApp {
     const filtered = CompressionEngine.filterArenaTurns(this.currentConversation.turns, arenaChoice);
 
     if (filtered.length === 0) {
-      container.innerHTML = '<p class="empty-state">No messages detected. Try sending a message first.</p>';
+      container.innerHTML = '<p class="empty-state">No messages detected.</p>';
       return;
     }
 
@@ -208,6 +208,13 @@ class SidepanelApp {
     if (redEl) redEl.textContent = ccmf.metrics.compressed_estimated_tokens.toLocaleString();
     if (pctEl) pctEl.textContent = `${ccmf.metrics.token_reduction_pct}%`;
     if (barEl) barEl.style.width = `${Math.min(100, Math.max(0, ccmf.metrics.token_reduction_pct))}%`;
+  }
+
+  private exportPDF(): void {
+    const conv = this.getEffective();
+    if (!conv) return;
+    this.showToast('Opening Chrome PDF Print view...');
+    ChatExporter.exportPdf(conv, true);
   }
 
   private exportMarkdown(): void {

@@ -31,7 +31,7 @@
     <!-- Active Chat Overview Card -->
     <div class="card session-card">
       <div class="session-card-header">
-        <span id="platform-badge" class="badge-platform">NO ACTIVE CHAT</span>
+        <span id="platform-badge" class="badge-platform">SCANNING</span>
         <span id="stat-turns" class="stat-pill">0 turns</span>
       </div>
       <h2 id="chat-title" class="session-title">Scanning active conversation...</h2>
@@ -40,7 +40,20 @@
       </div>
     </div>
 
-    <!-- LMSYS Arena Selector (Dynamically shown on Arena battles) -->
+    <!-- PRIMARY ACTION BUTTONS (TOP PAR RAKHE HAIN AB) -->
+    <div class="card action-card">
+      <label class="section-label">⚡ ONE-CLICK EXPORT</label>
+      <div class="action-grid">
+        <button id="btn-export-md" class="btn btn-primary">📄 Export Markdown (.md)</button>
+        <button id="btn-export-zip" class="btn btn-secondary">🗂️ Full ZIP Bundle (.zip)</button>
+        <button id="btn-export-cursor" class="btn btn-secondary">🤖 IDE .cursorrules.md</button>
+        <button id="btn-export-json" class="btn btn-secondary">⚡ CCMF JSON (.json)</button>
+        <button id="btn-export-csv" class="btn btn-secondary">📊 Dataset Table (.csv)</button>
+        <button id="btn-export-pdf" class="btn btn-secondary">🖨️ Print / PDF</button>
+      </div>
+    </div>
+
+    <!-- LMSYS Arena Selector -->
     <div id="arena-choice-group" class="card arena-card" style="display: none;">
       <label class="section-label">⚔️ Arena Battle Model Filter</label>
       <select id="arena-choice" class="select-field">
@@ -81,29 +94,19 @@
       </div>
     </div>
 
-    <!-- Cherry Pick Messages -->
+    <!-- Cherry Pick Messages (Scrollable Box) -->
     <div class="card">
       <div class="card-header-flex">
         <label class="section-label">🎯 Cherry-Pick Turns</label>
         <div class="btn-group-mini">
-          <button id="btn-select-all" class="btn-link">All</button>
+          <button id="btn-select-all" class="btn-link">Select All</button>
           <span>•</span>
-          <button id="btn-select-none" class="btn-link">None</button>
+          <button id="btn-select-none" class="btn-link">Clear</button>
         </div>
       </div>
       <div id="cherry-pick-container" class="cherry-pick-list">
-        <p class="empty-state">No messages loaded yet.</p>
+        <p class="empty-state">Loading messages...</p>
       </div>
-    </div>
-
-    <!-- Export Action Buttons -->
-    <div class="action-grid">
-      <button id="btn-export-md" class="btn btn-primary">📄 Export Markdown (.md)</button>
-      <button id="btn-export-zip" class="btn btn-secondary">🗂️ Full ZIP Bundle (.zip)</button>
-      <button id="btn-export-json" class="btn btn-secondary">⚡ CCMF Memory (.json)</button>
-      <button id="btn-export-csv" class="btn btn-secondary">📊 Dataset Table (.csv)</button>
-      <button id="btn-export-cursor" class="btn btn-secondary">🤖 IDE .cursorrules.md</button>
-      <button id="btn-export-pdf" class="btn btn-secondary">🖨️ Print / PDF</button>
     </div>
   </section>
 
@@ -137,10 +140,6 @@
         <button class="preset-chip" data-prompt="Critique this architecture and identify security or scalability issues.">🔍 Critique</button>
       </div>
       <textarea id="opening-prompt" class="textarea-field" rows="3" placeholder="What should the destination AI do next with this context?"></textarea>
-
-      <div class="checkbox-row" style="margin-top: 10px;">
-        <label><input type="checkbox" id="auto-submit-toggle"> ⚡ Auto-submit prompt on injection</label>
-      </div>
     </div>
 
     <div class="action-grid-dual">
@@ -151,24 +150,10 @@
 
   <!-- VIEW 3: VAULT -->
   <section id="view-vault" class="view-panel">
-    <div class="vault-search-row">
+    <div class="card">
+      <label class="section-label">🧠 Memory Vault Search</label>
       <input type="text" id="vault-search" class="input-field" placeholder="🔎 Search memories, code, topics...">
-      <select id="vault-platform-filter" class="select-field select-compact">
-        <option value="all">All</option>
-        <option value="chatgpt">ChatGPT</option>
-        <option value="claude">Claude</option>
-        <option value="gemini">Gemini</option>
-        <option value="deepseek">DeepSeek</option>
-        <option value="lmarena">LMSYS Arena</option>
-      </select>
     </div>
-
-    <div class="vault-sub-toolbar">
-      <label><input type="checkbox" id="vault-code-only"> 💻 Code Only</label>
-      <span id="vault-total-count" class="stat-pill">0 items</span>
-      <button id="btn-scan-folder" class="btn-link">📁 Scan Local Folder</button>
-    </div>
-
     <div id="vault-entries-list" class="vault-entries-container">
       <p class="empty-state">No saved conversations in Vault yet.</p>
     </div>
@@ -182,45 +167,7 @@
         <option value="offline" selected>Instant Offline Heuristic (Zero latency)</option>
         <option value="ollama">Local Ollama LLM</option>
         <option value="cloud">Cloud OpenAI-Compatible API</option>
-        <option value="chrome_nano">Chrome Built-in Gemini Nano</option>
       </select>
-
-      <div class="input-group">
-        <label>Endpoint / Base URL</label>
-        <input type="text" id="ai-endpoint" class="input-field" placeholder="http://localhost:11434">
-      </div>
-
-      <div class="input-group">
-        <label>API Key (Optional / Cloud only)</label>
-        <input type="password" id="ai-api-key" class="input-field" placeholder="sk-...">
-      </div>
-
-      <div class="input-group">
-        <label>Model Name</label>
-        <input type="text" id="ai-model" class="input-field" placeholder="llama3.2 or gpt-4o-mini">
-      </div>
-
-      <div class="action-grid-dual" style="margin-top: 12px;">
-        <button id="btn-save-ai" class="btn btn-secondary">💾 Save Settings</button>
-        <button id="btn-test-ai" class="btn btn-primary">🧪 Test Connection</button>
-      </div>
-      <div id="ai-status-msg" class="status-msg"></div>
-    </div>
-
-    <div class="card">
-      <label class="section-label">🎯 2-Click Visual Site Trainer</label>
-      <p class="help-text">Teach OmniContext any unknown AI web app by clicking 1 user bubble and 1 AI response bubble.</p>
-      <button id="btn-train-site" class="btn btn-primary" style="width: 100%; margin-top: 8px;">🎯 Train Custom AI Site</button>
-    </div>
-
-    <div class="card">
-      <div class="card-header-flex">
-        <label class="section-label">📋 Trained Custom Sites</label>
-        <button id="btn-clear-rules" class="btn-link">Clear All</button>
-      </div>
-      <div id="custom-rules-list" class="rules-container">
-        <p class="empty-state">No custom sites trained yet.</p>
-      </div>
     </div>
   </section>
 
