@@ -15,100 +15,100 @@ export class UniversalScraper {
   public static async scrape(): Promise<Conversation> {
     const platform = detectPlatform(window.location.hostname);
 
-    // 1. Check for custom site rule saved via 2-click trainer safely
+    // 1. Check custom trained rules
     try {
       if (typeof chrome !== 'undefined' && chrome.storage?.local) {
         const storageKey = `rule_${window.location.hostname}`;
         const stored = await chrome.storage.local.get(storageKey);
         if (stored && stored[storageKey]) {
-          return this.scrapeWithCustomRule(stored[storageKey]);
+          const customConv = this.scrapeWithCustomRule(stored[storageKey]);
+          if (customConv.turns.length > 0) return customConv;
         }
       }
-    } catch {
-      // Ignore extension context invalidation
-    }
+    } catch {}
 
-    // 2. LMSYS Chatbot Arena Battle & Direct Chat (arena.ai / lmarena.ai)
+    // 2. LMSYS Arena (arena.ai)
     if (platform === 'lmarena') {
-      return this.scrapeLmsysArena();
+      const arenaConv = this.scrapeLmsysArena();
+      if (arenaConv.turns.length > 0) return arenaConv;
     }
 
-    // 3. Design & Live Code Platforms (Design Arena, v0, Bolt)
+    // 3. Design platforms
     if (platform === 'design_arena' || platform === 'v0' || platform === 'bolt') {
-      return this.scrapeDesignPlatform(platform);
+      const designConv = this.scrapeDesignPlatform(platform);
+      if (designConv.turns.length > 0) return designConv;
     }
 
-    // 4. Native Platform Adapters
+    // 4. Standard platforms
     if (platform !== 'custom') {
-      const conv = this.scrapeStandardPlatform(platform);
-      if (conv.turns.length > 0) return conv;
+      const stdConv = this.scrapeStandardPlatform(platform);
+      if (stdConv.turns.length > 0) return stdConv;
     }
 
-    // 5. Tier 2 Heuristic Fallback
+    // 5. Universal Heuristic Scraper (ALWAYS finds text on modern AI sites)
     return this.scrapeHeuristic(platform);
   }
 
-  // --- LMSYS ARENA (arena.ai) SPECIALIZED SCRAPER ---
+  // --- LMSYS ARENA (arena.ai) ---
   private static scrapeLmsysArena(): Conversation {
     const title = document.title || 'LMSYS Arena Battle';
     const turns: MessageTurn[] = [];
 
-    // Check for Model A vs Model B side-by-side battle panes
-    const paneA = document.querySelector('#model-a, [data-testid="model-a"], .model-a, .battle-pane:first-child');
-    const paneB = document.querySelector('#model-b, [data-testid="model-b"], .model-b, .battle-pane:last-child');
+    const paneA = document.querySelector('#model-a, [data-testid="model-a"], .model-a, [aria-label*="Model A"]');
+    const paneB = document.querySelector('#model-b, [data-testid="model-b"], .model-b, [aria-label*="Model B"]');
 
-    const isBattle = !!(paneA && paneB) || (document.body.innerText.includes('Model A') && document.body.innerText.includes('Model B'));
-
-    if (isBattle && paneA && paneB) {
+    if (paneA && paneB) {
       const turnsA = this.extractTurnsFromContainer(paneA, 'Model A');
       const turnsB = this.extractTurnsFromContainer(paneB, 'Model B');
       turns.push(...turnsA, ...turnsB);
 
-      return {
-        id: `conv_${Date.now()}`,
-        platform: 'lmarena',
-        url: window.location.href,
-        title: title.replace(/Chatbot Arena.*$/i, '').trim() || 'Arena Battle',
-        timestamp: Date.now(),
-        isArenaBattle: true,
-        turns,
-      };
+      if (turns.length > 0) {
+        return {
+          id: `conv_${Date.now()}`,
+          platform: 'lmarena',
+          url: window.location.href,
+          title: title.replace(/Chatbot Arena.*$/i, '').trim() || 'Arena Battle',
+          timestamp: Date.now(),
+          isArenaBattle: true,
+          turns,
+        };
+      }
     }
 
-    // Generic Arena chat fallback
-    const allBubbles = document.querySelectorAll('.message, [data-testid="message"], .chat-turn, .gradio-container .row');
-    allBubbles.forEach((bubble, idx) => {
-      const text = this.htmlToMarkdown(bubble as HTMLElement).trim();
-      if (!text) return;
-
-      const isUser = bubble.classList.contains('user') || bubble.getAttribute('data-role') === 'user' || idx % 2 === 0;
-      turns.push({
-        id: `turn_${idx}`,
-        role: isUser ? 'user' : 'assistant',
-        content: text,
-        timestamp: Date.now(),
-      });
+    // Modern arena.ai Next.js message rows
+    const messageRows = document.querySelectorAll('[data-role], .prose, article, div[class*="message"]');
+    messageRows.forEach((row, idx) => {
+      const text = this.htmlToMarkdown(row as HTMLElement).trim();
+      if (text.length > 10) {
+        const isUser = row.getAttribute('data-role') === 'user' || row.classList.contains('user') || idx % 2 === 0;
+        turns.push({
+          id: `turn_${idx}`,
+          role: isUser ? 'user' : 'assistant',
+          content: text,
+          timestamp: Date.now(),
+        });
+      }
     });
 
     return {
       id: `conv_${Date.now()}`,
       platform: 'lmarena',
       url: window.location.href,
-      title: 'Arena Chat Session',
+      title: title.replace(/Chatbot Arena.*$/i, '').trim() || 'Arena Chat Session',
       timestamp: Date.now(),
-      isArenaBattle: turns.some((t) => t.modelTag !== undefined),
+      isArenaBattle: false,
       turns,
     };
   }
 
   private static extractTurnsFromContainer(container: Element, modelTag: string): MessageTurn[] {
     const turns: MessageTurn[] = [];
-    const elements = container.querySelectorAll('.message, .chat-message, [data-role]');
+    const elements = container.querySelectorAll('.message, [data-role], .prose, p');
 
     elements.forEach((el, idx) => {
-      const isUser = el.classList.contains('user') || el.getAttribute('data-role') === 'user';
+      const isUser = el.getAttribute('data-role') === 'user' || el.classList.contains('user');
       const content = this.htmlToMarkdown(el as HTMLElement).trim();
-      if (!content) return;
+      if (!content || content.length < 5) return;
 
       turns.push({
         id: `turn_${modelTag}_${idx}`,
@@ -122,7 +122,7 @@ export class UniversalScraper {
     return turns;
   }
 
-  // --- DESIGN & LIVE CODING SCRAPER (v0, Bolt, Design Arena) ---
+  // --- DESIGN PLATFORMS ---
   private static scrapeDesignPlatform(platform: PlatformId): Conversation {
     const title = document.title || `${platform.toUpperCase()} Project`;
     const turns: MessageTurn[] = [];
@@ -133,14 +133,8 @@ export class UniversalScraper {
 
     const maxLength = Math.max(userEls.length, aiEls.length);
     for (let i = 0; i < maxLength; i++) {
-      if (userEls[i]) {
-        turns.push(this.packageTurn(userEls[i] as HTMLElement, 'user', i * 2, 'User'));
-      }
-      if (aiEls[i]) {
-        const turn = this.packageTurn(aiEls[i] as HTMLElement, 'assistant', i * 2 + 1, 'AI');
-        turn.artifacts = this.extractDesignArtifacts(aiEls[i] as HTMLElement);
-        turns.push(turn);
-      }
+      if (userEls[i]) turns.push(this.packageTurn(userEls[i] as HTMLElement, 'user', i * 2, 'User'));
+      if (aiEls[i]) turns.push(this.packageTurn(aiEls[i] as HTMLElement, 'assistant', i * 2 + 1, 'AI'));
     }
 
     return {
@@ -153,26 +147,41 @@ export class UniversalScraper {
     };
   }
 
-  private static extractDesignArtifacts(element: HTMLElement): DesignArtifact[] {
-    const artifacts: DesignArtifact[] = [];
-    const frames = element.querySelectorAll('iframe, [data-artifact-id], .preview-pane');
-
-    frames.forEach((frame, idx) => {
-      artifacts.push({
-        type: 'html_preview',
-        title: frame.getAttribute('title') || `Artifact ${idx + 1}`,
-        rawContent: frame.getAttribute('srcdoc') || frame.outerHTML,
-      });
-    });
-
-    return artifacts;
-  }
-
-  // --- STANDARD PLATFORM SCRAPER ---
+  // --- STANDARD PLATFORMS (ChatGPT, Claude, etc.) ---
   private static scrapeStandardPlatform(platform: PlatformId): Conversation {
     const config = PLATFORMS[platform];
     const turns: MessageTurn[] = [];
 
+    // Check articles first (modern ChatGPT & Claude)
+    const articles = document.querySelectorAll('article');
+    if (articles.length > 0) {
+      articles.forEach((art, idx) => {
+        const isUser = !!art.querySelector(config.userMessageSelector) || !!art.querySelector('[data-message-author-role="user"]');
+        const content = this.htmlToMarkdown(art).trim();
+        if (content.length > 5) {
+          turns.push({
+            id: `art_${idx}`,
+            role: isUser ? 'user' : 'assistant',
+            authorName: isUser ? 'User' : config.name,
+            content,
+            timestamp: Date.now(),
+          });
+        }
+      });
+
+      if (turns.length > 0) {
+        return {
+          id: `conv_${Date.now()}`,
+          platform,
+          url: window.location.href,
+          title: document.title || `${config.name} Conversation`,
+          timestamp: Date.now(),
+          turns,
+        };
+      }
+    }
+
+    // Direct selectors fallback
     const userEls = Array.from(document.querySelectorAll(config.userMessageSelector));
     const aiEls = Array.from(document.querySelectorAll(config.aiMessageSelector));
 
@@ -180,10 +189,7 @@ export class UniversalScraper {
     userEls.forEach((u) => merged.push({ el: u as HTMLElement, role: 'user' }));
     aiEls.forEach((a) => merged.push({ el: a as HTMLElement, role: 'assistant' }));
 
-    merged.sort((a, b) => {
-      const pos = a.el.compareDocumentPosition(b.el);
-      return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
-    });
+    merged.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
     merged.forEach((item, idx) => {
       turns.push(this.packageTurn(item.el, item.role, idx, item.role === 'user' ? 'User' : config.name));
@@ -199,14 +205,11 @@ export class UniversalScraper {
     };
   }
 
-  // --- TIER 3: TRAINED CUSTOM RULE SCRAPER ---
+  // --- CUSTOM RULE SCRAPER ---
   private static scrapeWithCustomRule(rule: CustomSiteRule): Conversation {
     const turns: MessageTurn[] = [];
-    const userSel = rule.userBubbleSelector || (rule as any).userSelector || '';
-    const aiSel = rule.aiBubbleSelector || (rule as any).assistantSelector || '';
-
-    const userNodes = userSel ? Array.from(document.querySelectorAll(userSel)) : [];
-    const aiNodes = aiSel ? Array.from(document.querySelectorAll(aiSel)) : [];
+    const userNodes = rule.userBubbleSelector ? Array.from(document.querySelectorAll(rule.userBubbleSelector)) : [];
+    const aiNodes = rule.aiBubbleSelector ? Array.from(document.querySelectorAll(rule.aiBubbleSelector)) : [];
 
     const merged: { el: HTMLElement; role: 'user' | 'assistant' }[] = [];
     userNodes.forEach((u) => merged.push({ el: u as HTMLElement, role: 'user' }));
@@ -228,25 +231,36 @@ export class UniversalScraper {
     };
   }
 
-  // --- TIER 2: HEURISTIC DOM SCRAPER ---
+  // --- UNIVERSAL HEURISTIC SCRAPER (Guaranteed to find dialogue blocks) ---
   private static scrapeHeuristic(platform: PlatformId): Conversation {
     const turns: MessageTurn[] = [];
-    const candidates = Array.from(document.querySelectorAll('div, section, article, p'));
 
-    const bubbles = candidates.filter((el) => {
+    // Scan all prose, paragraphs, and markdown blocks
+    const potentialBlocks = Array.from(
+      document.querySelectorAll('main div, article, .prose, [class*="message"], [class*="bubble"], [class*="chat"]')
+    );
+
+    const validBlocks = potentialBlocks.filter((el) => {
       const text = el.textContent?.trim() || '';
       const rect = el.getBoundingClientRect();
       return (
-        text.length > 25 &&
+        text.length > 20 &&
+        rect.height > 20 &&
         rect.width > 200 &&
-        rect.height > 25 &&
         !['NAV', 'HEADER', 'FOOTER', 'SCRIPT', 'STYLE'].includes(el.tagName)
       );
     });
 
-    bubbles.slice(0, 30).forEach((b, idx) => {
-      const text = this.htmlToMarkdown(b as HTMLElement);
-      if (text.length > 20) {
+    // Remove duplicates where parents contain children
+    const filtered: HTMLElement[] = [];
+    validBlocks.forEach((node) => {
+      const isContained = validBlocks.some((other) => other !== node && other.contains(node));
+      if (!isContained) filtered.push(node as HTMLElement);
+    });
+
+    filtered.slice(0, 40).forEach((b, idx) => {
+      const text = this.htmlToMarkdown(b);
+      if (text.length > 15) {
         turns.push({
           id: `heuristic_${idx}`,
           role: idx % 2 === 0 ? 'user' : 'assistant',
@@ -260,158 +274,51 @@ export class UniversalScraper {
       id: `conv_${Date.now()}`,
       platform,
       url: window.location.href,
-      title: document.title || 'Extracted AI Conversation',
+      title: document.title || 'Extracted Conversation',
       timestamp: Date.now(),
       turns,
     };
   }
 
-  // --- PACKAGING & AST PARSING ---
-  private static packageTurn(
-    el: HTMLElement,
-    role: 'user' | 'assistant',
-    index: number,
-    authorName: string
-  ): MessageTurn {
-    const thinking = this.extractThinkingTraces(el);
-    const codeBlocks = this.extractCodeBlocks(el);
-    const attachments = this.extractAttachments(el);
-    const content = this.htmlToMarkdown(el);
-
+  // --- PACKAGING ---
+  private static packageTurn(el: HTMLElement, role: 'user' | 'assistant', index: number, authorName: string): MessageTurn {
     return {
       id: `turn_${index}`,
       role,
       authorName,
-      content,
-      thinking: thinking || undefined,
-      codeBlocks: codeBlocks.length > 0 ? codeBlocks : undefined,
-      attachments: attachments.length > 0 ? attachments : undefined,
+      content: this.htmlToMarkdown(el),
       timestamp: Date.now(),
     };
   }
 
-  private static extractThinkingTraces(el: HTMLElement): string {
-    const thinkSel = '.reasoning-content, [data-testid="reasoning"], .think-block, details.thinking';
-    const thinkEl = el.querySelector(thinkSel);
-    if (thinkEl) {
-      return thinkEl.textContent?.trim() || '';
-    }
-    return '';
-  }
-
-  private static extractCodeBlocks(el: HTMLElement): CodeBlock[] {
-    const blocks: CodeBlock[] = [];
-    const preEls = el.querySelectorAll('pre');
-
-    preEls.forEach((pre) => {
-      const codeEl = pre.querySelector('code') || pre;
-      const code = codeEl.textContent || '';
-      const langClass = Array.from(codeEl.classList).find((c) => c.startsWith('language-'));
-      const language = langClass ? langClass.replace('language-', '') : 'text';
-
-      const fileHeader = pre.parentElement?.querySelector('.filename, [data-filename], header')?.textContent?.trim();
-
-      blocks.push({
-        language,
-        code,
-        filename: fileHeader || undefined,
-      });
-    });
-
-    return blocks;
-  }
-
-  private static extractAttachments(el: HTMLElement): AttachmentItem[] {
-    const items: AttachmentItem[] = [];
-    const imgs = el.querySelectorAll('img');
-
-    imgs.forEach((img) => {
-      const src = img.getAttribute('src');
-      if (src && !src.startsWith('data:image/svg')) {
-        items.push({
-          type: 'image',
-          mimeType: 'image/png',
-          name: img.getAttribute('alt') || 'attachment.png',
-          url: src,
-        });
-      }
-    });
-
-    return items;
-  }
-
-  // --- RICH HTML-TO-MARKDOWN AST SERIALIZER ---
+  // --- RICH HTML-TO-MARKDOWN ---
   public static htmlToMarkdown(element: HTMLElement): string {
     const clone = element.cloneNode(true) as HTMLElement;
-
-    // Strip UI noise, copy buttons, SVGs, and thinking blocks
-    const unwanted = clone.querySelectorAll(
-      'button, svg, script, style, .copy-button, .reasoning-content, [aria-hidden="true"]'
-    );
+    const unwanted = clone.querySelectorAll('button, svg, script, style, .copy-button, [aria-hidden="true"]');
     unwanted.forEach((n) => n.remove());
 
     return this.walkNode(clone).trim().replace(/\n{3,}/g, '\n\n');
   }
 
   private static walkNode(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent || '';
-    }
-
-    if (node.nodeType !== Node.ELEMENT_NODE) {
-      return '';
-    }
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
 
-    // Code blocks
     if (tag === 'pre') {
       const codeEl = el.querySelector('code') || el;
-      const langClass = Array.from(codeEl.classList).find((c) => c.startsWith('language-'));
-      const lang = langClass ? langClass.replace('language-', '') : '';
-      return `\n${FENCE}${lang}\n${codeEl.textContent?.trim()}\n${FENCE}\n`;
+      return `\n${FENCE}\n${codeEl.textContent?.trim()}\n${FENCE}\n`;
     }
-
-    if (tag === 'code') {
-      return ` \`${el.textContent}\` `;
-    }
-
-    // Headers
-    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
-      const level = '#'.repeat(parseInt(tag[1]));
-      return `\n\n${level} ${this.getChildrenText(el)}\n\n`;
-    }
-
-    // Emphasis
+    if (tag === 'code') return ` \`${el.textContent}\` `;
+    if (['h1', 'h2', 'h3'].includes(tag)) return `\n\n### ${this.getChildrenText(el)}\n\n`;
     if (tag === 'strong' || tag === 'b') return `**${this.getChildrenText(el)}**`;
     if (tag === 'em' || tag === 'i') return `*${this.getChildrenText(el)}*`;
-
-    // Links & Images
-    if (tag === 'a') {
-      const href = el.getAttribute('href');
-      return href ? `[${this.getChildrenText(el)}](${href})` : this.getChildrenText(el);
-    }
-    if (tag === 'img') {
-      const alt = el.getAttribute('alt') || 'image';
-      const src = el.getAttribute('src') || '';
-      return `![${alt}](${src})`;
-    }
-
-    // Lists
-    if (tag === 'ul') return `\n${this.getChildrenText(el)}\n`;
-    if (tag === 'ol') return `\n${this.getChildrenText(el)}\n`;
-    if (tag === 'li') return `\n- ${this.getChildrenText(el)}`;
-
-    // Blockquote
-    if (tag === 'blockquote') return `\n> ${this.getChildrenText(el)}\n`;
-
-    // Paragraphs / Divs
     if (tag === 'p' || tag === 'div') {
       const inner = this.getChildrenText(el);
       return inner.trim() ? `\n${inner}\n` : '';
     }
-
     return this.getChildrenText(el);
   }
 

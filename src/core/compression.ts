@@ -1,175 +1,115 @@
-import { Conversation, MessageTurn, CCMFSchema, CompressionLevel, ArenaExportChoice } from '../types';
-
-/**
- * PII & Secret Detection Rules
- */
-const SECRET_PATTERNS = [
-  { name: 'OpenAI API Key', regex: /sk-(?:proj-)?[a-zA-Z0-9_-]{32,}/g, replacement: '[REDACTED_OPENAI_KEY]' },
-  { name: 'Anthropic API Key', regex: /sk-ant-[a-zA-Z0-9_-]{32,}/g, replacement: '[REDACTED_ANTHROPIC_KEY]' },
-  { name: 'GitHub Token', regex: /(?:ghp|gho|ghu|ghs|ghr|github_pat)_[a-zA-Z0-9_]{36,}/g, replacement: '[REDACTED_GITHUB_TOKEN]' },
-  { name: 'AWS Access Key', regex: /AKIA[0-9A-Z]{16}/g, replacement: '[REDACTED_AWS_KEY]' },
-  { name: 'JWT Token', regex: /eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}/g, replacement: '[REDACTED_JWT]' },
-  { name: 'Generic Secret Env', regex: /(?:API_KEY|SECRET_KEY|PASSWORD|PRIVATE_KEY|AUTH_TOKEN)\s*[:=]\s*["']?([^\s"']{8,})["']?/gi, replacement: '$1: [REDACTED_SECRET]' },
-  { name: 'Email Address', regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, replacement: '[REDACTED_EMAIL]' }
-];
+import { CCMFSchema, CompressionLevel, Conversation, MessageTurn } from '../types';
 
 export class CompressionEngine {
-  /**
-   * Redacts sensitive keys, tokens, and PII from text
-   */
+  // Regex patterns to scrub sensitive data before exporting
+  private static readonly SECRET_PATTERNS = [
+    /sk-[a-zA-Z0-9]{20,T3BlbkFJ[a-zA-Z0-9]{20,}/g, // OpenAI
+    /sk-ant-api03-[a-zA-Z0-9\-_]{80,}/g,           // Anthropic
+    /ghp_[a-zA-Z0-9]{36}/g,                        // GitHub PAT
+    /gho_[a-zA-Z0-9]{36}/g,                        // GitHub OAuth
+    /AKIA[0-9A-Z]{16}/g,                           // AWS Access Key
+    /ey[A-Za-z0-9-_=]+\.[A-Za-z0-9-_=]+\.?[A-Za-z0-9-_.+/=]*/g, // JWT Tokens
+    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,          // Emails
+  ];
+
   public static redactSecrets(text: string): string {
     let sanitized = text;
-    for (const pattern of SECRET_PATTERNS) {
-      sanitized = sanitized.replace(pattern.regex, pattern.replacement);
+    for (const pattern of this.SECRET_PATTERNS) {
+      sanitized = sanitized.replace(pattern, '[REDACTED_SECRET]');
     }
     return sanitized;
   }
 
-  /**
-   * Filters turns based on LMSYS Arena user choice
-   */
-  public static filterArenaTurns(turns: MessageTurn[], choice: ArenaExportChoice): MessageTurn[] {
-    if (choice === 'model_a') {
-      return turns.filter(t => t.role === 'user' || t.role === 'model_a');
-    }
-    if (choice === 'model_b') {
-      return turns.filter(t => t.role === 'user' || t.role === 'model_b');
-    }
-    return turns;
+  public static filterArenaTurns(turns: MessageTurn[], choice: 'both' | 'model_a' | 'model_b'): MessageTurn[] {
+    if (choice === 'both') return turns;
+    const targetTag = choice === 'model_a' ? 'Model A' : 'Model B';
+    return turns.filter((t) => t.role === 'user' || t.modelTag === targetTag || !t.modelTag);
   }
 
-  /**
-   * Deduplicates code blocks across turns to extract the latest working state of each file
-   */
   public static extractActiveCodebase(turns: MessageTurn[]): Record<string, string> {
-    const fileMap: Record<string, string> = {};
-    let unnamedCount = 1;
+    const codebase: Record<string, string> = {};
+    let fallbackCount = 1;
 
-    for (const turn of turns) {
-      for (const block of turn.codeBlocks) {
-        let filename = block.filename;
-        if (!filename) {
-          // Try to detect filename from first line comment (e.g., // src/App.tsx or # filename.py)
-          const firstLine = block.code.split('\n')[0]?.trim() || '';
-          const match = firstLine.match(/^(?:\/\/|#|\/\*|<!--)\s*([\w.-]+\.[a-zA-Z0-9]+)/);
-          if (match && match[1]) {
-            filename = match[1];
-          } else {
-            filename = `snippet_${unnamedCount}.${this.getExtensionFromLang(block.language)}`;
-            unnamedCount++;
-          }
-        }
-        // Always overwrite with the latest version in the conversation
-        fileMap[filename] = block.code;
-      }
-    }
-
-    return fileMap;
-  }
-
-  /**
-   * Compresses conversation to Compact Context Memory Format (CCMF v2.0)
-   */
-  public static generateCCMF(
-    conv: Conversation,
-    pinnedNotes: string[],
-    openingPrompt: string,
-    level: CompressionLevel,
-    arenaChoice: ArenaExportChoice,
-    redact: boolean
-  ): CCMFSchema {
-    let turns = this.filterArenaTurns(conv.turns, arenaChoice);
-    if (redact) {
-      turns = turns.map(t => ({
-        ...t,
-        content: this.redactSecrets(t.content),
-        thinking: t.thinking ? this.redactSecrets(t.thinking) : undefined
-      }));
-    }
-
-    const activeCodebase = this.extractActiveCodebase(turns);
-    const keyFacts = this.extractKeyDecisions(turns);
-    const recentTurnsCount = level === 'ultra_ccmf' ? 3 : level === 'balanced' ? 6 : turns.length;
-    const recentTurns = turns.slice(-recentTurnsCount).map(t => ({
-      role: t.role,
-      thinking_summary: t.thinking ? t.thinking.slice(0, 150) + '...' : undefined,
-      content: level === 'ultra_ccmf' ? this.pruneText(t.content) : t.content
-    }));
-
-    const rawCharCount = conv.turns.map(t => t.content).join(' ').length;
-    const originalTokens = Math.ceil(rawCharCount / 4);
-
-    const ccmf: CCMFSchema = {
-      ccmf_version: '2.0',
-      meta: {
-        source_platform: conv.platformName,
-        source_url: conv.url,
-        exported_at: new Date().toISOString(),
-        title: conv.title,
-        original_tokens: originalTokens,
-        compressed_tokens: 0,
-        savings_percent: 0
-      },
-      pinned_rules: pinnedNotes.filter(n => n.trim().length > 0),
-      executive_summary: conv.title,
-      key_decisions_and_facts: keyFacts,
-      active_codebase_state: activeCodebase,
-      recent_verbatim_turns: recentTurns,
-      continuation_directive: openingPrompt || 'Continue the conversation with full awareness of the codebase and key decisions above.'
-    };
-
-    const ccmfString = JSON.stringify(ccmf);
-    const compressedTokens = Math.ceil(ccmfString.length / 4);
-    const savings = Math.max(0, Math.round(((originalTokens - compressedTokens) / originalTokens) * 100));
-
-    ccmf.meta.compressed_tokens = compressedTokens;
-    ccmf.meta.savings_percent = savings;
-
-    return ccmf;
-  }
-
-  /**
-   * Prunes conversational filler (apologies, disclaimers, politeness)
-   */
-  public static pruneText(text: string): string {
-    return text
-      .replace(/^(Sure|Certainly|Of course|I'd be happy to help|As an AI|I apologize for the confusion).*?[.!\n]/gim, '')
-      .replace(/Let me know if you need anything else!/gim, '')
-      .replace(/Hope this helps!/gim, '')
-      .trim();
-  }
-
-  private static extractKeyDecisions(turns: MessageTurn[]): string[] {
-    const decisions: string[] = [];
-    const decisionKeywords = ['decided to', 'chosen', 'switched to', 'fixed by', 'root cause', 'requirement:'];
-
-    turns.forEach(t => {
-      const lines = t.content.split('\n');
-      lines.forEach(l => {
-        const lower = l.toLowerCase();
-        if (decisionKeywords.some(kw => lower.includes(kw)) && l.trim().length > 15 && l.trim().length < 200) {
-          decisions.push(l.trim().replace(/^[-*•]\s*/, ''));
-        }
+    turns.forEach((turn) => {
+      if (!turn.codeBlocks) return;
+      turn.codeBlocks.forEach((block) => {
+        const filename = block.filename || `snippet_${fallbackCount++}.${block.language || 'txt'}`;
+        codebase[filename] = block.code;
       });
     });
 
-    return decisions.slice(0, 10);
+    return codebase;
   }
 
-  private static getExtensionFromLang(lang: string): string {
-    const map: Record<string, string> = {
-      typescript: 'ts',
-      javascript: 'js',
-      python: 'py',
-      html: 'html',
-      css: 'css',
-      json: 'json',
-      rust: 'rs',
-      cpp: 'cpp',
-      c: 'c',
-      csharp: 'cs',
-      sql: 'sql'
+  public static generateCCMF(
+    conv: Conversation,
+    level: CompressionLevel = 'balanced',
+    shouldRedact: boolean = true,
+    pinnedInput?: string | string[]
+  ): CCMFSchema {
+    // FIX: Safely parse pinned rules whether string or array
+    let safePinnedRules: string[] = [];
+    if (Array.isArray(pinnedInput)) {
+      safePinnedRules = pinnedInput.map((r) => String(r).trim()).filter(Boolean);
+    } else if (typeof pinnedInput === 'string' && pinnedInput.trim().length > 0) {
+      safePinnedRules = pinnedInput
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean);
+    }
+
+    const activeCodebase = this.extractActiveCodebase(conv.turns);
+
+    // Filter turns based on compression level
+    let targetTurns: MessageTurn[] = [];
+    if (level === 'ultra_ccmf') {
+      targetTurns = conv.turns.slice(-3); // Last 3 turns only
+    } else if (level === 'balanced') {
+      targetTurns = conv.turns.slice(-6); // Last 6 turns
+    } else {
+      targetTurns = conv.turns; // Raw: all turns
+    }
+
+    const processedTurns = targetTurns.map((t) => ({
+      role: t.role,
+      content: shouldRedact ? this.redactSecrets(t.content) : t.content,
+      modelTag: t.modelTag,
+    }));
+
+    const originalTokens = conv.turns.reduce(
+      (acc, t) => acc + Math.ceil(t.content.split(/\s+/).length * 1.33),
+      0
+    );
+
+    const compressedContentLength =
+      processedTurns.reduce((acc, t) => acc + t.content.split(/\s+/).length, 0) +
+      Object.values(activeCodebase).reduce((acc, code) => acc + code.split(/\s+/).length, 0);
+
+    const compressedTokens = Math.ceil(compressedContentLength * 1.33);
+    const reductionPct =
+      originalTokens > 0
+        ? Math.max(0, Math.round(((originalTokens - compressedTokens) / originalTokens) * 100))
+        : 0;
+
+    return {
+      version: '2.0',
+      meta: {
+        title: conv.title,
+        source_platform: conv.platform,
+        exported_at: new Date().toISOString(),
+      },
+      pinned_rules: safePinnedRules,
+      active_codebase_state: activeCodebase,
+      key_decisions: [
+        `Captured from ${conv.platform} session with ${conv.turns.length} total dialogue turns.`,
+        `Active files extracted: ${Object.keys(activeCodebase).join(', ') || 'None'}.`,
+      ],
+      turns: processedTurns,
+      metrics: {
+        original_estimated_tokens: originalTokens,
+        compressed_estimated_tokens: compressedTokens,
+        token_reduction_pct: reductionPct,
+      },
     };
-    return map[lang.toLowerCase()] || 'txt';
   }
 }

@@ -1,44 +1,35 @@
-import { PLATFORMS } from '../core/platforms';
-import { PlatformId } from '../types';
-import { InjectionPayload } from '../content/injector';
+// Open Side Panel automatically whenever the toolbar action icon is clicked
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
-console.log('⚡ OmniContext AI Background Service Worker Activated');
+// Listen for messages from Floating Pill and Content Scripts
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === 'OPEN_SIDEPANEL') {
+    const windowId = sender.tab?.windowId;
+    const tabId = sender.tab?.id;
 
-// Handle Side Panel opening
-chrome.sidePanel
-  .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch((error) => console.error(error));
-
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'OPEN_SIDEPANEL') {
-    if (sender.tab?.windowId) {
-      chrome.sidePanel.open({ windowId: sender.tab.windowId });
+    if (windowId) {
+      chrome.sidePanel.open({ windowId })
+        .then(() => sendResponse({ success: true }))
+        .catch(() => {
+          if (tabId) {
+            chrome.sidePanel.open({ tabId })
+              .then(() => sendResponse({ success: true }))
+              .catch(() => sendResponse({ success: false }));
+          }
+        });
+      return true;
     }
-    sendResponse({ success: true });
-    return true;
   }
 
-  // Handle Multi-AI Broadcast Context Switch
-  if (request.action === 'SWITCH_CONTEXT') {
-    const { targetPlatforms, customUrl, payload } = request as {
-      targetPlatforms: PlatformId[];
-      customUrl?: string;
-      payload: InjectionPayload;
-    };
-
-    // Store payload in session storage for the content script to pick up on load
-    chrome.storage.session.set({ pending_injection: payload }, () => {
-      targetPlatforms.forEach((pid) => {
-        const platform = PLATFORMS[pid];
-        const targetUrl = pid === 'custom' && customUrl ? customUrl : platform?.newChatUrl;
-
-        if (targetUrl) {
-          chrome.tabs.create({ url: targetUrl });
-        }
-      });
-      sendResponse({ success: true });
-    });
-
+  if (message.type === 'SWITCH_CONTEXT') {
+    handleSwitchContext(message.data)
+      .then(() => sendResponse({ success: true }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
 });
+
+async function handleSwitchContext(data: { destinationUrl: string; payload: any }): Promise<void> {
+  await chrome.storage.session.set({ pending_injection: data.payload });
+  await chrome.tabs.create({ url: data.destinationUrl, active: true });
+}
