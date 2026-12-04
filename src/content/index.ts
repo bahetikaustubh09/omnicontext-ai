@@ -3,7 +3,22 @@ import { UniversalScraper } from './scraper';
 import { FloatingUi } from './floatingUi';
 import { ChatExporter } from '../core/exporter';
 
-// Safe check to verify extension context is active and valid
+// --- INVALIDATION SHIELD ---
+// Silences any harmless extension reload warnings from Chrome
+window.addEventListener('error', (event) => {
+  if (event.message && event.message.includes('Extension context invalidated')) {
+    event.preventDefault();
+    cleanupOrphanedContentScript();
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  if (event.reason && String(event.reason).includes('Extension context invalidated')) {
+    event.preventDefault();
+    cleanupOrphanedContentScript();
+  }
+});
+
 function isExtensionValid(): boolean {
   try {
     return typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
@@ -12,15 +27,30 @@ function isExtensionValid(): boolean {
   }
 }
 
+function cleanupOrphanedContentScript(): void {
+  try {
+    FloatingUi.destroy();
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
 // 1. Mount Floating Pill Overlay (Bottom-Right)
 try {
-  FloatingUi.mount();
-} catch (e) {
+  if (isExtensionValid()) {
+    FloatingUi.mount();
+  }
+} catch {
   // Silent catch
 }
 
 // 2. Global Shortcut: Ctrl+Shift+E (Cmd+Shift+E) for 1-Click Quick Scrape & Copy
 window.addEventListener('keydown', async (e: KeyboardEvent) => {
+  if (!isExtensionValid()) {
+    cleanupOrphanedContentScript();
+    return;
+  }
+
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyE') {
     e.preventDefault();
     try {
@@ -42,7 +72,10 @@ window.addEventListener('keydown', async (e: KeyboardEvent) => {
 // 3. Message Dispatcher for Side Panel & Background Worker
 if (isExtensionValid()) {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!isExtensionValid()) return;
+    if (!isExtensionValid()) {
+      cleanupOrphanedContentScript();
+      return;
+    }
 
     if (message.type === 'SCRAPE_CHAT') {
       UniversalScraper.scrape()
