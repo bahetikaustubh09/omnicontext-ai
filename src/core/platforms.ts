@@ -1,184 +1,170 @@
-import { PlatformId } from '../types';
-
-export interface PlatformConfig {
-  id: PlatformId;
-  name: string;
-  shortCode: string;
-  badgeColor: string;
-  hostPatterns: string[];
-  newChatUrl: string;
-  inputSelectors: string[];
-  submitButtonSelectors: string[];
-  fileInputSelectors: string[];
-  maxDirectPasteChars: number;
-}
+import { PlatformConfig, PlatformId } from '../types';
 
 export const PLATFORMS: Record<PlatformId, PlatformConfig> = {
   chatgpt: {
     id: 'chatgpt',
-    name: 'ChatGPT',
-    shortCode: 'CHA',
-    badgeColor: '#10a37f',
-    hostPatterns: ['chatgpt.com', 'chat.openai.com'],
-    newChatUrl: 'https://chatgpt.com/',
-    inputSelectors: ['#prompt-textarea', 'div[contenteditable="true"]#prompt-textarea', 'textarea[data-id="root"]'],
-    submitButtonSelectors: ['button[data-testid="send-button"]', 'button[aria-label="Send prompt"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 45000
+    name: 'OpenAI ChatGPT',
+    url: 'https://chatgpt.com',
+    domainMatch: ['chatgpt.com', 'chat.openai.com'],
+    messageContainerSelector: 'main, [data-testid="conversation-turn-list"]',
+    userMessageSelector: '[data-message-author-role="user"]',
+    aiMessageSelector: '[data-message-author-role="assistant"]',
+    inputFieldSelector: '#prompt-textarea, textarea[placeholder*="message"]',
+    sendButtonSelector: 'button[data-testid="send-button"]',
+    maxDirectPasteChars: 15000,
   },
   claude: {
     id: 'claude',
-    name: 'Claude',
-    shortCode: 'CLA',
-    badgeColor: '#d97757',
-    hostPatterns: ['claude.ai'],
-    newChatUrl: 'https://claude.ai/new',
-    inputSelectors: ['div.ProseMirror[contenteditable="true"]', 'fieldset div[contenteditable="true"]'],
-    submitButtonSelectors: ['button[aria-label="Send Message"]', 'button[aria-label="Send message"]'],
-    fileInputSelectors: ['input[type="file"][data-testid="file-upload"]', 'input[type="file"]'],
-    maxDirectPasteChars: 55000
+    name: 'Anthropic Claude',
+    url: 'https://claude.ai',
+    domainMatch: ['claude.ai'],
+    messageContainerSelector: 'main, .conversation-session',
+    userMessageSelector: '[data-testid="user-message"], .font-user-message',
+    aiMessageSelector: '[data-testid="assistant-message"], .font-claude-message',
+    inputFieldSelector: 'div[contenteditable="true"], textarea',
+    sendButtonSelector: 'button[aria-label="Send Message"]',
+    maxDirectPasteChars: 30000,
   },
   gemini: {
     id: 'gemini',
-    name: 'Gemini',
-    shortCode: 'GEM',
-    badgeColor: '#4285f4',
-    hostPatterns: ['gemini.google.com', 'aistudio.google.com'],
-    newChatUrl: 'https://gemini.google.com/app',
-    inputSelectors: ['rich-textarea div.ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', 'textarea'],
-    submitButtonSelectors: ['button.send-button', 'button[aria-label="Send message"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 60000
+    name: 'Google Gemini',
+    url: 'https://gemini.google.com',
+    domainMatch: ['gemini.google.com', 'aistudio.google.com'],
+    messageContainerSelector: 'chat-window, main',
+    userMessageSelector: 'user-query, .user-query',
+    aiMessageSelector: 'model-response, .model-response',
+    inputFieldSelector: '.rich-textarea div[contenteditable="true"], textarea',
+    sendButtonSelector: 'button.send-button',
+    maxDirectPasteChars: 20000,
   },
   deepseek: {
     id: 'deepseek',
-    name: 'DeepSeek',
-    shortCode: 'DEE',
-    badgeColor: '#4d6bfe',
-    hostPatterns: ['chat.deepseek.com', 'deepseek.com'],
-    newChatUrl: 'https://chat.deepseek.com/',
-    inputSelectors: ['textarea#chat-input', 'textarea[placeholder*="DeepSeek"]', 'textarea'],
-    submitButtonSelectors: ['div[role="button"][aria-disabled="false"]', 'button[type="submit"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 40000
+    name: 'DeepSeek AI',
+    url: 'https://chat.deepseek.com',
+    domainMatch: ['chat.deepseek.com', 'deepseek.com'],
+    messageContainerSelector: '.chat-container, main',
+    userMessageSelector: '.chat-message-user, [data-role="user"]',
+    aiMessageSelector: '.chat-message-assistant, [data-role="assistant"]',
+    inputFieldSelector: 'textarea#chat-input, textarea',
+    sendButtonSelector: 'button.send-btn',
+    maxDirectPasteChars: 12000,
   },
   grok: {
     id: 'grok',
-    name: 'Grok',
-    shortCode: 'GRO',
-    badgeColor: '#ef4444',
-    hostPatterns: ['grok.com', 'x.com'],
-    newChatUrl: 'https://grok.com/',
-    inputSelectors: ['textarea[aria-label*="Grok"]', 'div[contenteditable="true"]', 'textarea'],
-    submitButtonSelectors: ['button[aria-label="Submit"]', 'button[type="submit"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 45000
+    name: 'xAI Grok',
+    url: 'https://x.com/i/grok',
+    domainMatch: ['grok.com', 'x.com'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '[data-testid="grok-user-turn"]',
+    aiMessageSelector: '[data-testid="grok-response"]',
+    inputFieldSelector: 'textarea, [contenteditable="true"]',
+    sendButtonSelector: 'button[aria-label="Grok something"]',
+    maxDirectPasteChars: 10000,
   },
   perplexity: {
     id: 'perplexity',
-    name: 'Perplexity',
-    shortCode: 'PER',
-    badgeColor: '#20b8cd',
-    hostPatterns: ['perplexity.ai', 'www.perplexity.ai'],
-    newChatUrl: 'https://www.perplexity.ai/',
-    inputSelectors: ['textarea[placeholder*="Ask"]', '#ask-input', 'textarea'],
-    submitButtonSelectors: ['button[aria-label="Submit"]', 'button[type="button"].bg-super'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 28000
+    name: 'Perplexity AI',
+    url: 'https://www.perplexity.ai',
+    domainMatch: ['perplexity.ai'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '.user-query',
+    aiMessageSelector: '.answer-body',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button[aria-label="Submit"]',
+    maxDirectPasteChars: 8000,
   },
   copilot: {
     id: 'copilot',
-    name: 'Copilot',
-    shortCode: 'COP',
-    badgeColor: '#8b5cf6',
-    hostPatterns: ['copilot.microsoft.com'],
-    newChatUrl: 'https://copilot.microsoft.com/',
-    inputSelectors: ['textarea#userInput', 'textarea[placeholder*="Message"]', 'textarea'],
-    submitButtonSelectors: ['button[aria-label="Submit message"]', 'button[type="submit"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 18000
+    name: 'Microsoft Copilot',
+    url: 'https://copilot.microsoft.com',
+    domainMatch: ['copilot.microsoft.com'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '.user-message',
+    aiMessageSelector: '.bot-message',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button[title="Submit"]',
+    maxDirectPasteChars: 10000,
   },
   lmarena: {
     id: 'lmarena',
-    name: 'Arena AI',
-    shortCode: 'ARE',
-    badgeColor: '#f59e0b',
-    hostPatterns: ['lmarena.ai', 'chat.lmsys.org', 'arena.lmsys.org'],
-    newChatUrl: 'https://lmarena.ai/',
-    inputSelectors: ['textarea[data-testid="textbox"]', '.gradio-container textarea', 'textarea'],
-    submitButtonSelectors: ['button.submit-button', 'button[id*="submit"]', '.gradio-container button.primary'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 35000
+    name: 'LMSYS Chatbot Arena',
+    url: 'https://arena.ai',
+    domainMatch: ['arena.ai', 'lmarena.ai', 'chat.lmsys.org'],
+    messageContainerSelector: '.battle-view, .chat-view, .gradio-container, main',
+    userMessageSelector: '.user-turn, [data-testid="user"], .message.user, [data-role="user"]',
+    aiMessageSelector: '.bot-turn, [data-testid="bot"], .message.bot, [data-role="assistant"]',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button#submit',
+    maxDirectPasteChars: 8000,
   },
   design_arena: {
     id: 'design_arena',
     name: 'Design Arena',
-    shortCode: 'DES',
-    badgeColor: '#ec4899',
-    hostPatterns: ['designarena.ai', 'www.designarena.ai'],
-    newChatUrl: 'https://www.designarena.ai/',
-    inputSelectors: ['textarea', 'div[contenteditable="true"]'],
-    submitButtonSelectors: ['button[type="submit"]', 'button[aria-label*="Send"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 35000
+    url: 'https://designarena.ai',
+    domainMatch: ['designarena.ai'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '.user-message',
+    aiMessageSelector: '.assistant-message',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button[type="submit"]',
+    maxDirectPasteChars: 8000,
   },
   v0: {
     id: 'v0',
-    name: 'v0.dev',
-    shortCode: 'V0',
-    badgeColor: '#64748b',
-    hostPatterns: ['v0.dev'],
-    newChatUrl: 'https://v0.dev/',
-    inputSelectors: ['textarea[id*="prompt"]', 'textarea'],
-    submitButtonSelectors: ['button[type="submit"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 35000
+    name: 'v0 by Vercel',
+    url: 'https://v0.dev',
+    domainMatch: ['v0.dev'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '[data-role="user"]',
+    aiMessageSelector: '[data-role="assistant"]',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button[type="submit"]',
+    maxDirectPasteChars: 8000,
   },
   bolt: {
     id: 'bolt',
     name: 'Bolt.new',
-    shortCode: 'BLT',
-    badgeColor: '#14b8a6',
-    hostPatterns: ['bolt.new'],
-    newChatUrl: 'https://bolt.new/',
-    inputSelectors: ['textarea'],
-    submitButtonSelectors: ['button[type="submit"]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 40000
+    url: 'https://bolt.new',
+    domainMatch: ['bolt.new'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '.chat-user',
+    aiMessageSelector: '.chat-assistant',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button[type="submit"]',
+    maxDirectPasteChars: 8000,
   },
   openwebui: {
     id: 'openwebui',
-    name: 'Local AI',
-    shortCode: 'LOC',
-    badgeColor: '#22c55e',
-    hostPatterns: ['localhost', '127.0.0.1'],
-    newChatUrl: 'http://localhost:3000/',
-    inputSelectors: ['#chat-textarea', 'div[contenteditable="true"]', 'textarea'],
-    submitButtonSelectors: ['button[type="submit"]', '#send-message-button'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 100000
+    name: 'OpenWebUI / Local AI',
+    url: 'http://localhost:3000',
+    domainMatch: ['localhost', '127.0.0.1'],
+    messageContainerSelector: 'main',
+    userMessageSelector: '.user-message',
+    aiMessageSelector: '.chat-assistant',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button#send',
+    maxDirectPasteChars: 15000,
   },
   custom: {
     id: 'custom',
-    name: 'Any AI Site',
-    shortCode: 'ANY',
-    badgeColor: '#6366f1',
-    hostPatterns: [],
-    newChatUrl: '',
-    inputSelectors: ['textarea', 'div[contenteditable="true"]'],
-    submitButtonSelectors: ['button[type="submit"]', 'button[aria-label*="Send" i]'],
-    fileInputSelectors: ['input[type="file"]'],
-    maxDirectPasteChars: 30000
-  }
+    name: 'Custom AI Chat',
+    url: '',
+    domainMatch: [],
+    messageContainerSelector: 'body',
+    userMessageSelector: '',
+    aiMessageSelector: '',
+    inputFieldSelector: 'textarea',
+    sendButtonSelector: 'button',
+    maxDirectPasteChars: 8000,
+  },
 };
 
-export function detectPlatform(hostname: string): PlatformConfig {
-  const lowerHost = hostname.toLowerCase();
-  for (const config of Object.values(PLATFORMS)) {
-    if (config.id === 'custom') continue;
-    if (config.hostPatterns.some(pattern => lowerHost.includes(pattern))) {
-      return config;
+export function detectPlatform(hostname: string): PlatformId {
+  const host = hostname.toLowerCase();
+  for (const [id, config] of Object.entries(PLATFORMS)) {
+    if (config.domainMatch.some((domain) => host.includes(domain))) {
+      return id as PlatformId;
     }
   }
-  return PLATFORMS.custom;
+  return 'custom';
 }

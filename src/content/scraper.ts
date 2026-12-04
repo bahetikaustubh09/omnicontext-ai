@@ -1,476 +1,425 @@
-﻿import {
-  Conversation,
-  MessageTurn,
-  DesignArtifact,
-  CodeBlock,
+﻿import { PLATFORMS, detectPlatform } from '../core/platforms';
+import {
   AttachmentItem,
-  CustomSiteRule
+  CodeBlock,
+  Conversation,
+  CustomSiteRule,
+  DesignArtifact,
+  MessageTurn,
+  PlatformId,
 } from '../types';
-import { detectPlatform } from '../core/platforms';
+
+const FENCE = String.fromCharCode(96, 96, 96);
 
 export class UniversalScraper {
-  private url: string;
-  private hostname: string;
+  public static async scrape(): Promise<Conversation> {
+    const platform = detectPlatform(window.location.hostname);
 
-  constructor() {
-    this.url = window.location.href;
-    this.hostname = window.location.hostname;
-  }
-
-  public async scrape(): Promise<Conversation> {
-    const platform = detectPlatform(this.hostname);
-    let turns: MessageTurn[] = [];
-    let artifacts: DesignArtifact[] = [];
-    let isArena = false;
-    let modelAName: string | undefined;
-    let modelBName: string | undefined;
-
-    // 1. Check if user trained a custom visual rule for this domain first
-    const savedRule = await this.getSavedRuleForSite(this.hostname);
-    if (savedRule) {
-      turns = this.scrapeWithCustomRule(savedRule);
-    } else if (platform.id === 'lmarena') {
-      const arenaResult = this.scrapeLmsysArena();
-      turns = arenaResult.turns;
-      isArena = arenaResult.isBattle;
-      modelAName = arenaResult.modelA;
-      modelBName = arenaResult.modelB;
-    } else if (platform.id === 'design_arena' || platform.id === 'v0' || platform.id === 'bolt') {
-      const designResult = this.scrapeDesignPlatform(platform.id);
-      turns = designResult.turns;
-      artifacts = designResult.artifacts;
-    } else if (platform.id === 'claude') {
-      turns = this.scrapeClaude();
-    } else if (platform.id === 'chatgpt') {
-      turns = this.scrapeChatGPT();
-    } else if (platform.id === 'deepseek') {
-      turns = this.scrapeDeepSeek();
-    } else if (platform.id === 'gemini') {
-      turns = this.scrapeGemini();
-    } else if (platform.id === 'perplexity') {
-      turns = this.scrapePerplexity();
-    } else {
-      turns = this.scrapeHeuristicFallback();
+    // 1. Check for custom site rule saved via 2-click trainer safely
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        const storageKey = `rule_${window.location.hostname}`;
+        const stored = await chrome.storage.local.get(storageKey);
+        if (stored && stored[storageKey]) {
+          return this.scrapeWithCustomRule(stored[storageKey]);
+        }
+      }
+    } catch {
+      // Ignore extension context invalidation
     }
 
-    const fullText = turns.map(t => t.content + (t.thinking || '')).join(' ');
-    const estimatedTokens = Math.ceil(fullText.length / 4);
+    // 2. LMSYS Chatbot Arena Battle & Direct Chat (arena.ai / lmarena.ai)
+    if (platform === 'lmarena') {
+      return this.scrapeLmsysArena();
+    }
+
+    // 3. Design & Live Code Platforms (Design Arena, v0, Bolt)
+    if (platform === 'design_arena' || platform === 'v0' || platform === 'bolt') {
+      return this.scrapeDesignPlatform(platform);
+    }
+
+    // 4. Native Platform Adapters
+    if (platform !== 'custom') {
+      const conv = this.scrapeStandardPlatform(platform);
+      if (conv.turns.length > 0) return conv;
+    }
+
+    // 5. Tier 2 Heuristic Fallback
+    return this.scrapeHeuristic(platform);
+  }
+
+  // --- LMSYS ARENA (arena.ai) SPECIALIZED SCRAPER ---
+  private static scrapeLmsysArena(): Conversation {
+    const title = document.title || 'LMSYS Arena Battle';
+    const turns: MessageTurn[] = [];
+
+    // Check for Model A vs Model B side-by-side battle panes
+    const paneA = document.querySelector('#model-a, [data-testid="model-a"], .model-a, .battle-pane:first-child');
+    const paneB = document.querySelector('#model-b, [data-testid="model-b"], .model-b, .battle-pane:last-child');
+
+    const isBattle = !!(paneA && paneB) || (document.body.innerText.includes('Model A') && document.body.innerText.includes('Model B'));
+
+    if (isBattle && paneA && paneB) {
+      const turnsA = this.extractTurnsFromContainer(paneA, 'Model A');
+      const turnsB = this.extractTurnsFromContainer(paneB, 'Model B');
+      turns.push(...turnsA, ...turnsB);
+
+      return {
+        id: `conv_${Date.now()}`,
+        platform: 'lmarena',
+        url: window.location.href,
+        title: title.replace(/Chatbot Arena.*$/i, '').trim() || 'Arena Battle',
+        timestamp: Date.now(),
+        isArenaBattle: true,
+        turns,
+      };
+    }
+
+    // Generic Arena chat fallback
+    const allBubbles = document.querySelectorAll('.message, [data-testid="message"], .chat-turn, .gradio-container .row');
+    allBubbles.forEach((bubble, idx) => {
+      const text = this.htmlToMarkdown(bubble as HTMLElement).trim();
+      if (!text) return;
+
+      const isUser = bubble.classList.contains('user') || bubble.getAttribute('data-role') === 'user' || idx % 2 === 0;
+      turns.push({
+        id: `turn_${idx}`,
+        role: isUser ? 'user' : 'assistant',
+        content: text,
+        timestamp: Date.now(),
+      });
+    });
 
     return {
       id: `conv_${Date.now()}`,
-      title: this.extractCleanTitle(),
-      url: this.url,
-      platform: platform.id,
-      platformName: platform.name,
-      isArenaBattle: isArena,
-      modelAName,
-      modelBName,
+      platform: 'lmarena',
+      url: window.location.href,
+      title: 'Arena Chat Session',
+      timestamp: Date.now(),
+      isArenaBattle: turns.some((t) => t.modelTag !== undefined),
       turns,
-      artifacts,
-      createdAt: Date.now(),
-      estimatedTokens
     };
   }
 
-  private extractCleanTitle(): string {
-    const raw = document.title || 'AI Conversation';
-    return raw
-      .replace(/\s*[-|–]\s*(ChatGPT|Claude|Gemini|DeepSeek|Perplexity|Grok|LMSYS).*$/i, '')
-      .trim() || raw;
-  }
-
-  // ==========================================
-  // INTERACTIVE 2-CLICK VISUAL SITE TRAINER
-  // ==========================================
-  public startVisualPicker(onComplete: (rule: CustomSiteRule) => void): void {
-    let step: 'user' | 'assistant' = 'user';
-    let userSelector = '';
-
-    const banner = document.createElement('div');
-    banner.style.cssText = `
-      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
-      z-index: 2147483647; background: #0f172a; color: #f8fafc;
-      border: 2px solid #38bdf8; border-radius: 999px; padding: 10px 20px;
-      font-family: system-ui, sans-serif; font-size: 13px; font-weight: 700;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.6); pointer-events: none;
-    `;
-    banner.textContent = '🎯 Step 1/2: Click on any USER message bubble on the page (ESC to cancel)';
-    document.body.appendChild(banner);
-
-    let lastHovered: HTMLElement | null = null;
-
-    const onMouseOver = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target || target === banner) return;
-      if (lastHovered) lastHovered.style.outline = '';
-      lastHovered = target;
-      lastHovered.style.outline = step === 'user' ? '2px solid #38bdf8' : '2px solid #10b981';
-    };
-
-    const onClick = (e: MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const target = e.target as HTMLElement;
-      if (!target) return;
-
-      const selector = this.computeGeneralSelector(target);
-
-      if (step === 'user') {
-        userSelector = selector;
-        step = 'assistant';
-        banner.style.borderColor = '#10b981';
-        banner.textContent = '🤖 Step 2/2: Now click on any AI RESPONSE bubble on the page';
-      } else {
-        cleanup();
-        const rule: CustomSiteRule = {
-          hostname: this.hostname,
-          userSelector,
-          assistantSelector: selector,
-          createdAt: Date.now()
-        };
-        chrome.storage.local.set({ [`rule_${this.hostname}`]: rule }, () => {
-          onComplete(rule);
-        });
-      }
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cleanup();
-    };
-
-    const cleanup = () => {
-      if (lastHovered) lastHovered.style.outline = '';
-      banner.remove();
-      document.removeEventListener('mouseover', onMouseOver, true);
-      document.removeEventListener('click', onClick, true);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-
-    document.addEventListener('mouseover', onMouseOver, true);
-    document.addEventListener('click', onClick, true);
-    document.addEventListener('keydown', onKeyDown, true);
-  }
-
-  private computeGeneralSelector(el: HTMLElement): string {
-    let curr: HTMLElement | null = el;
-    // Climb up slightly if user clicked a <p> or <span> inside a message bubble
-    while (curr && ['SPAN', 'P', 'CODE', 'STRONG', 'EM'].includes(curr.tagName) && curr.parentElement) {
-      curr = curr.parentElement;
-    }
-    const target = curr || el;
-    const tag = target.tagName.toLowerCase();
-    const roleAttr = target.getAttribute('data-message-author-role');
-    if (roleAttr) return `[data-message-author-role="${roleAttr}"]`;
-
-    const validClasses = Array.from(target.classList).filter(
-      c => !c.includes(':') && !c.startsWith('hover') && c.length > 2
-    );
-    if (validClasses.length > 0) {
-      return `${tag}.${validClasses.slice(0, 2).join('.')}`;
-    }
-    return tag;
-  }
-
-  // ==========================================
-  // LMSYS ARENA ADAPTER (Side-by-Side Battles)
-  // ==========================================
-  private scrapeLmsysArena() {
+  private static extractTurnsFromContainer(container: Element, modelTag: string): MessageTurn[] {
     const turns: MessageTurn[] = [];
-    const chatWrappers = document.querySelectorAll('.chat-wrap, .chatbot, [data-testid="chatbot"]');
-    const isBattle = chatWrappers.length >= 2;
-
-    const labels = document.querySelectorAll('.model-name, .label-content, h3');
-    let modelA = 'Model A';
-    let modelB = 'Model B';
-    labels.forEach(l => {
-      const txt = (l as HTMLElement).innerText || '';
-      if (txt.includes('Model A:') || txt.includes('Model A (')) modelA = txt.trim();
-      if (txt.includes('Model B:') || txt.includes('Model B (')) modelB = txt.trim();
-    });
-
-    if (isBattle) {
-      this.extractArenaColumn(chatWrappers[0], 'model_a', modelA, turns);
-      this.extractArenaColumn(chatWrappers[1], 'model_b', modelB, turns);
-    } else {
-      const singleContainer = chatWrappers[0] || document.body;
-      const bubbles = singleContainer.querySelectorAll('.message, .user, .bot, [data-testid="bot"], [data-testid="user"]');
-      bubbles.forEach((b, idx) => {
-        const isUser = b.classList.contains('user') || b.getAttribute('data-testid') === 'user';
-        turns.push(this.packageTurn(b as HTMLElement, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'Arena Model'));
-      });
-    }
-
-    return { turns, isBattle, modelA, modelB };
-  }
-
-  private extractArenaColumn(columnEl: Element, role: 'model_a' | 'model_b', label: string, outTurns: MessageTurn[]) {
-    const messages = columnEl.querySelectorAll('.message, [data-testid="bot"], [data-testid="user"]');
-    messages.forEach(m => {
-      const isUser = m.classList.contains('user') || m.getAttribute('data-testid') === 'user';
-      outTurns.push(
-        this.packageTurn(m as HTMLElement, isUser ? 'user' : role, outTurns.length, isUser ? 'User' : label)
-      );
-    });
-  }
-
-  // ==========================================
-  // DESIGN ARENA / V0 / BOLT ADAPTER
-  // ==========================================
-  private scrapeDesignPlatform(platformId: string) {
-    const turns = this.scrapeHeuristicFallback();
-    const artifacts: DesignArtifact[] = [];
-
-    const codeElements = document.querySelectorAll('pre code, .monaco-editor, [data-component-name]');
-    codeElements.forEach((codeEl, i) => {
-      const code = (codeEl as HTMLElement).innerText || '';
-      if (code.length > 50) {
-        artifacts.push({
-          id: `art_${i}`,
-          title: `Generated Component ${i + 1}`,
-          type: 'code',
-          content: code,
-          language: 'tsx'
-        });
-      }
-    });
-
-    const iframes = document.querySelectorAll('iframe[src*="preview"], iframe[title*="preview"]');
-    iframes.forEach((_, i) => {
-      artifacts.push({
-        id: `preview_${i}`,
-        title: `Live UI Preview ${i + 1}`,
-        type: 'html_preview',
-        content: `<!-- Live UI Preview from ${platformId} -->`
-      });
-    });
-
-    return { turns, artifacts };
-  }
-
-  private scrapeDeepSeek(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const elements = document.querySelectorAll('.ds-message, [class*="messageWrapper"]');
+    const elements = container.querySelectorAll('.message, .chat-message, [data-role]');
 
     elements.forEach((el, idx) => {
-      const htmlEl = el as HTMLElement;
-      const isUser = htmlEl.querySelector('.ds-user-avatar') !== null || htmlEl.innerText.startsWith('User:');
-      let thinking: string | undefined;
-      const thinkEl = htmlEl.querySelector('.ds-think, [class*="thinking"]');
-      if (thinkEl) thinking = (thinkEl as HTMLElement).innerText?.trim();
+      const isUser = el.classList.contains('user') || el.getAttribute('data-role') === 'user';
+      const content = this.htmlToMarkdown(el as HTMLElement).trim();
+      if (!content) return;
 
-      const turn = this.packageTurn(htmlEl, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'DeepSeek R1');
-      if (thinking) turn.thinking = thinking;
-      turns.push(turn);
+      turns.push({
+        id: `turn_${modelTag}_${idx}`,
+        role: isUser ? 'user' : 'assistant',
+        content,
+        modelTag: isUser ? undefined : modelTag,
+        timestamp: Date.now(),
+      });
     });
 
-    return turns.length > 0 ? turns : this.scrapeHeuristicFallback();
-  }
-
-  private scrapeClaude(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const nodes = document.querySelectorAll('div[data-is-streaming="false"], .font-claude-message, .font-user-message');
-
-    nodes.forEach((node, idx) => {
-      const htmlEl = node as HTMLElement;
-      const isUser = htmlEl.classList.contains('font-user-message') || htmlEl.getAttribute('data-testid') === 'user-message';
-      let thinking: string | undefined;
-      const thoughtBlock = htmlEl.querySelector('[data-testid="thought"], .thought-block');
-      if (thoughtBlock) thinking = (thoughtBlock as HTMLElement).innerText?.trim();
-
-      const turn = this.packageTurn(htmlEl, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'Claude');
-      if (thinking) turn.thinking = thinking;
-      turns.push(turn);
-    });
-
-    return turns.length > 0 ? turns : this.scrapeHeuristicFallback();
-  }
-
-  private scrapeChatGPT(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const rows = document.querySelectorAll('[data-message-author-role]');
-
-    rows.forEach((row, idx) => {
-      const roleAttr = row.getAttribute('data-message-author-role');
-      const isUser = roleAttr === 'user';
-      turns.push(this.packageTurn(row as HTMLElement, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'ChatGPT'));
-    });
-
-    return turns.length > 0 ? turns : this.scrapeHeuristicFallback();
-  }
-
-  private scrapeGemini(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const bubbles = document.querySelectorAll('user-query, model-response, .query-content, .response-content');
-
-    bubbles.forEach((b, idx) => {
-      const tag = b.tagName.toLowerCase();
-      const isUser = tag === 'user-query' || b.classList.contains('query-content');
-      turns.push(this.packageTurn(b as HTMLElement, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'Gemini'));
-    });
-
-    return turns.length > 0 ? turns : this.scrapeHeuristicFallback();
-  }
-
-  private scrapePerplexity(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const queries = document.querySelectorAll('div[class*="queryWrapper"], div[class*="answerWrapper"]');
-
-    queries.forEach((q, idx) => {
-      const isUser = q.className.includes('query');
-      turns.push(this.packageTurn(q as HTMLElement, isUser ? 'user' : 'assistant', idx, isUser ? 'User' : 'Perplexity'));
-    });
-
-    return turns.length > 0 ? turns : this.scrapeHeuristicFallback();
-  }
-
-  private scrapeHeuristicFallback(): MessageTurn[] {
-    const turns: MessageTurn[] = [];
-    const candidates = Array.from(document.querySelectorAll('article, [role="listitem"], .message, .chat-message, div')).filter(el => {
-      const text = (el as HTMLElement).innerText || '';
-      return text.length > 25 && text.length < 25000 && el.children.length > 0 && el.children.length < 35;
-    });
-
-    let detectedIndex = 0;
-    for (const el of candidates) {
-      if (el === document.body || el.clientWidth < 180) continue;
-      const rect = el.getBoundingClientRect();
-      const text = (el as HTMLElement).innerText?.trim() || '';
-      const isRightAligned = (rect.left + rect.width / 2) > (window.innerWidth / 2 + 40);
-      const role = isRightAligned ? 'user' : 'assistant';
-
-      if (text.length > 10 && !this.isDuplicateTurn(turns, text)) {
-        turns.push(this.packageTurn(el as HTMLElement, role, detectedIndex++, role === 'user' ? 'User' : 'AI Assistant'));
-      }
-    }
     return turns;
   }
 
-  private scrapeWithCustomRule(rule: CustomSiteRule): MessageTurn[] {
+  // --- DESIGN & LIVE CODING SCRAPER (v0, Bolt, Design Arena) ---
+  private static scrapeDesignPlatform(platform: PlatformId): Conversation {
+    const title = document.title || `${platform.toUpperCase()} Project`;
     const turns: MessageTurn[] = [];
-    const userNodes = document.querySelectorAll(rule.userSelector);
-    const aiNodes = document.querySelectorAll(rule.assistantSelector);
+    const config = PLATFORMS[platform];
 
-    const merged: Array<{ el: HTMLElement; role: 'user' | 'assistant' }> = [];
-    userNodes.forEach(u => merged.push({ el: u as HTMLElement, role: 'user' }));
-    aiNodes.forEach(a => merged.push({ el: a as HTMLElement, role: 'assistant' }));
+    const userEls = Array.from(document.querySelectorAll(config.userMessageSelector));
+    const aiEls = Array.from(document.querySelectorAll(config.aiMessageSelector));
+
+    const maxLength = Math.max(userEls.length, aiEls.length);
+    for (let i = 0; i < maxLength; i++) {
+      if (userEls[i]) {
+        turns.push(this.packageTurn(userEls[i] as HTMLElement, 'user', i * 2, 'User'));
+      }
+      if (aiEls[i]) {
+        const turn = this.packageTurn(aiEls[i] as HTMLElement, 'assistant', i * 2 + 1, 'AI');
+        turn.artifacts = this.extractDesignArtifacts(aiEls[i] as HTMLElement);
+        turns.push(turn);
+      }
+    }
+
+    return {
+      id: `conv_${Date.now()}`,
+      platform,
+      url: window.location.href,
+      title,
+      timestamp: Date.now(),
+      turns,
+    };
+  }
+
+  private static extractDesignArtifacts(element: HTMLElement): DesignArtifact[] {
+    const artifacts: DesignArtifact[] = [];
+    const frames = element.querySelectorAll('iframe, [data-artifact-id], .preview-pane');
+
+    frames.forEach((frame, idx) => {
+      artifacts.push({
+        type: 'html_preview',
+        title: frame.getAttribute('title') || `Artifact ${idx + 1}`,
+        rawContent: frame.getAttribute('srcdoc') || frame.outerHTML,
+      });
+    });
+
+    return artifacts;
+  }
+
+  // --- STANDARD PLATFORM SCRAPER ---
+  private static scrapeStandardPlatform(platform: PlatformId): Conversation {
+    const config = PLATFORMS[platform];
+    const turns: MessageTurn[] = [];
+
+    const userEls = Array.from(document.querySelectorAll(config.userMessageSelector));
+    const aiEls = Array.from(document.querySelectorAll(config.aiMessageSelector));
+
+    const merged: { el: HTMLElement; role: 'user' | 'assistant' }[] = [];
+    userEls.forEach((u) => merged.push({ el: u as HTMLElement, role: 'user' }));
+    aiEls.forEach((a) => merged.push({ el: a as HTMLElement, role: 'assistant' }));
+
+    merged.sort((a, b) => {
+      const pos = a.el.compareDocumentPosition(b.el);
+      return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    });
+
+    merged.forEach((item, idx) => {
+      turns.push(this.packageTurn(item.el, item.role, idx, item.role === 'user' ? 'User' : config.name));
+    });
+
+    return {
+      id: `conv_${Date.now()}`,
+      platform,
+      url: window.location.href,
+      title: document.title || `${config.name} Conversation`,
+      timestamp: Date.now(),
+      turns,
+    };
+  }
+
+  // --- TIER 3: TRAINED CUSTOM RULE SCRAPER ---
+  private static scrapeWithCustomRule(rule: CustomSiteRule): Conversation {
+    const turns: MessageTurn[] = [];
+    const userSel = rule.userBubbleSelector || (rule as any).userSelector || '';
+    const aiSel = rule.aiBubbleSelector || (rule as any).assistantSelector || '';
+
+    const userNodes = userSel ? Array.from(document.querySelectorAll(userSel)) : [];
+    const aiNodes = aiSel ? Array.from(document.querySelectorAll(aiSel)) : [];
+
+    const merged: { el: HTMLElement; role: 'user' | 'assistant' }[] = [];
+    userNodes.forEach((u) => merged.push({ el: u as HTMLElement, role: 'user' }));
+    aiNodes.forEach((a) => merged.push({ el: a as HTMLElement, role: 'assistant' }));
 
     merged.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+
     merged.forEach((item, idx) => {
       turns.push(this.packageTurn(item.el, item.role, idx, item.role === 'user' ? 'User' : 'Custom AI'));
     });
-    return turns;
-  }
 
-  // ==========================================
-  // RICH HTML-TO-MARKDOWN AST SERIALIZER
-  // ==========================================
-  private htmlToMarkdown(root: HTMLElement): string {
-    const clone = root.cloneNode(true) as HTMLElement;
-    // Remove UI noise buttons inside message bubbles
-    clone.querySelectorAll('button, svg, [role="toolbar"], .sr-only').forEach(n => n.remove());
-
-    const walk = (node: Node): string => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        return node.textContent || '';
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) return '';
-
-      const el = node as HTMLElement;
-      const tag = el.tagName.toLowerCase();
-      const childrenMd = Array.from(el.childNodes).map(walk).join('');
-
-      switch (tag) {
-        case 'h1': return `\n# ${childrenMd.trim()}\n\n`;
-        case 'h2': return `\n## ${childrenMd.trim()}\n\n`;
-        case 'h3': return `\n### ${childrenMd.trim()}\n\n`;
-        case 'h4': return `\n#### ${childrenMd.trim()}\n\n`;
-        case 'strong':
-        case 'b': return `**${childrenMd.trim()}**`;
-        case 'em':
-        case 'i': return `*${childrenMd.trim()}*`;
-        case 'code': {
-          if (el.parentElement?.tagName.toLowerCase() === 'pre') return childrenMd;
-          return `\`${childrenMd.trim()}\``;
-        }
-        case 'pre': {
-          const codeEl = el.querySelector('code') || el;
-          const langClass = Array.from(codeEl.classList).find(c => c.startsWith('language-') || c.startsWith('lang-'));
-          const lang = langClass ? langClass.replace(/^lang(uage)?-/, '') : '';
-          const rawCode = (codeEl as HTMLElement).innerText || childrenMd;
-          return `\n\`\`\`${lang}\n${rawCode.trim()}\n\`\`\`\n\n`;
-        }
-        case 'li': return `- ${childrenMd.trim()}\n`;
-        case 'ul':
-        case 'ol': return `\n${childrenMd}\n`;
-        case 'blockquote': return `\n> ${childrenMd.trim().replace(/\n/g, '\n> ')}\n\n`;
-        case 'a': {
-          const href = el.getAttribute('href');
-          return href ? `[${childrenMd.trim()}](${href})` : childrenMd;
-        }
-        case 'p':
-        case 'div': return `${childrenMd}\n\n`;
-        case 'br': return '\n';
-        default: return childrenMd;
-      }
+    return {
+      id: `conv_${Date.now()}`,
+      platform: 'custom',
+      url: window.location.href,
+      title: document.title || `${rule.hostname} Chat`,
+      timestamp: Date.now(),
+      turns,
     };
-
-    return walk(clone).replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  private packageTurn(
-    el: HTMLElement,
-    role: MessageTurn['role'],
-    index: number,
-    modelLabel: string
-  ): MessageTurn {
-    const codeBlocks: CodeBlock[] = [];
-    const attachments: AttachmentItem[] = [];
+  // --- TIER 2: HEURISTIC DOM SCRAPER ---
+  private static scrapeHeuristic(platform: PlatformId): Conversation {
+    const turns: MessageTurn[] = [];
+    const candidates = Array.from(document.querySelectorAll('div, section, article, p'));
 
-    const pres = el.querySelectorAll('pre');
-    pres.forEach(pre => {
-      const codeEl = pre.querySelector('code') || pre;
-      const code = (codeEl as HTMLElement).innerText || '';
-      const langClass = Array.from(codeEl.classList).find(c => c.startsWith('language-') || c.startsWith('lang-'));
-      const language = langClass ? langClass.replace(/^lang(uage)?-/, '') : 'typescript';
-      codeBlocks.push({ language, code });
+    const bubbles = candidates.filter((el) => {
+      const text = el.textContent?.trim() || '';
+      const rect = el.getBoundingClientRect();
+      return (
+        text.length > 25 &&
+        rect.width > 200 &&
+        rect.height > 25 &&
+        !['NAV', 'HEADER', 'FOOTER', 'SCRIPT', 'STYLE'].includes(el.tagName)
+      );
     });
 
-    const imgs = el.querySelectorAll('img');
-    imgs.forEach(img => {
-      const src = img.src;
-      if (src && !src.includes('avatar') && !src.includes('profile') && !src.startsWith('data:image/svg')) {
-        attachments.push({
-          type: 'image',
-          url: src,
-          name: `img_${attachments.length + 1}.png`
+    bubbles.slice(0, 30).forEach((b, idx) => {
+      const text = this.htmlToMarkdown(b as HTMLElement);
+      if (text.length > 20) {
+        turns.push({
+          id: `heuristic_${idx}`,
+          role: idx % 2 === 0 ? 'user' : 'assistant',
+          content: text,
+          timestamp: Date.now(),
         });
       }
     });
 
-    const markdownContent = this.htmlToMarkdown(el) || el.innerText.trim();
-
     return {
-      id: `turn_${index}_${Date.now()}`,
-      index,
-      role,
-      modelLabel,
-      content: markdownContent,
-      codeBlocks,
-      attachments,
-      selected: true,
-      timestamp: Date.now()
+      id: `conv_${Date.now()}`,
+      platform,
+      url: window.location.href,
+      title: document.title || 'Extracted AI Conversation',
+      timestamp: Date.now(),
+      turns,
     };
   }
 
-  private isDuplicateTurn(turns: MessageTurn[], text: string): boolean {
-    return turns.some(t => t.content === text || (t.content.length > 50 && text.includes(t.content)));
+  // --- PACKAGING & AST PARSING ---
+  private static packageTurn(
+    el: HTMLElement,
+    role: 'user' | 'assistant',
+    index: number,
+    authorName: string
+  ): MessageTurn {
+    const thinking = this.extractThinkingTraces(el);
+    const codeBlocks = this.extractCodeBlocks(el);
+    const attachments = this.extractAttachments(el);
+    const content = this.htmlToMarkdown(el);
+
+    return {
+      id: `turn_${index}`,
+      role,
+      authorName,
+      content,
+      thinking: thinking || undefined,
+      codeBlocks: codeBlocks.length > 0 ? codeBlocks : undefined,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      timestamp: Date.now(),
+    };
   }
 
-  private async getSavedRuleForSite(hostname: string): Promise<CustomSiteRule | null> {
-    return new Promise(resolve => {
-      chrome.storage.local.get(`rule_${hostname}`, result => {
-        resolve(result[`rule_${hostname}`] || null);
+  private static extractThinkingTraces(el: HTMLElement): string {
+    const thinkSel = '.reasoning-content, [data-testid="reasoning"], .think-block, details.thinking';
+    const thinkEl = el.querySelector(thinkSel);
+    if (thinkEl) {
+      return thinkEl.textContent?.trim() || '';
+    }
+    return '';
+  }
+
+  private static extractCodeBlocks(el: HTMLElement): CodeBlock[] {
+    const blocks: CodeBlock[] = [];
+    const preEls = el.querySelectorAll('pre');
+
+    preEls.forEach((pre) => {
+      const codeEl = pre.querySelector('code') || pre;
+      const code = codeEl.textContent || '';
+      const langClass = Array.from(codeEl.classList).find((c) => c.startsWith('language-'));
+      const language = langClass ? langClass.replace('language-', '') : 'text';
+
+      const fileHeader = pre.parentElement?.querySelector('.filename, [data-filename], header')?.textContent?.trim();
+
+      blocks.push({
+        language,
+        code,
+        filename: fileHeader || undefined,
       });
     });
+
+    return blocks;
+  }
+
+  private static extractAttachments(el: HTMLElement): AttachmentItem[] {
+    const items: AttachmentItem[] = [];
+    const imgs = el.querySelectorAll('img');
+
+    imgs.forEach((img) => {
+      const src = img.getAttribute('src');
+      if (src && !src.startsWith('data:image/svg')) {
+        items.push({
+          type: 'image',
+          mimeType: 'image/png',
+          name: img.getAttribute('alt') || 'attachment.png',
+          url: src,
+        });
+      }
+    });
+
+    return items;
+  }
+
+  // --- RICH HTML-TO-MARKDOWN AST SERIALIZER ---
+  public static htmlToMarkdown(element: HTMLElement): string {
+    const clone = element.cloneNode(true) as HTMLElement;
+
+    // Strip UI noise, copy buttons, SVGs, and thinking blocks
+    const unwanted = clone.querySelectorAll(
+      'button, svg, script, style, .copy-button, .reasoning-content, [aria-hidden="true"]'
+    );
+    unwanted.forEach((n) => n.remove());
+
+    return this.walkNode(clone).trim().replace(/\n{3,}/g, '\n\n');
+  }
+
+  private static walkNode(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.textContent || '';
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return '';
+    }
+
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+
+    // Code blocks
+    if (tag === 'pre') {
+      const codeEl = el.querySelector('code') || el;
+      const langClass = Array.from(codeEl.classList).find((c) => c.startsWith('language-'));
+      const lang = langClass ? langClass.replace('language-', '') : '';
+      return `\n${FENCE}${lang}\n${codeEl.textContent?.trim()}\n${FENCE}\n`;
+    }
+
+    if (tag === 'code') {
+      return ` \`${el.textContent}\` `;
+    }
+
+    // Headers
+    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
+      const level = '#'.repeat(parseInt(tag[1]));
+      return `\n\n${level} ${this.getChildrenText(el)}\n\n`;
+    }
+
+    // Emphasis
+    if (tag === 'strong' || tag === 'b') return `**${this.getChildrenText(el)}**`;
+    if (tag === 'em' || tag === 'i') return `*${this.getChildrenText(el)}*`;
+
+    // Links & Images
+    if (tag === 'a') {
+      const href = el.getAttribute('href');
+      return href ? `[${this.getChildrenText(el)}](${href})` : this.getChildrenText(el);
+    }
+    if (tag === 'img') {
+      const alt = el.getAttribute('alt') || 'image';
+      const src = el.getAttribute('src') || '';
+      return `![${alt}](${src})`;
+    }
+
+    // Lists
+    if (tag === 'ul') return `\n${this.getChildrenText(el)}\n`;
+    if (tag === 'ol') return `\n${this.getChildrenText(el)}\n`;
+    if (tag === 'li') return `\n- ${this.getChildrenText(el)}`;
+
+    // Blockquote
+    if (tag === 'blockquote') return `\n> ${this.getChildrenText(el)}\n`;
+
+    // Paragraphs / Divs
+    if (tag === 'p' || tag === 'div') {
+      const inner = this.getChildrenText(el);
+      return inner.trim() ? `\n${inner}\n` : '';
+    }
+
+    return this.getChildrenText(el);
+  }
+
+  private static getChildrenText(el: HTMLElement): string {
+    let out = '';
+    el.childNodes.forEach((child) => {
+      out += this.walkNode(child);
+    });
+    return out;
   }
 }
