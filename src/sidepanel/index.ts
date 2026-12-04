@@ -1,4 +1,4 @@
-import { CompressionEngine } from '../core/compression';
+﻿import { CompressionEngine } from '../core/compression';
 import { ChatExporter } from '../core/exporter';
 import { MemoryVault } from '../core/memoryVault';
 import { PLATFORMS } from '../core/platforms';

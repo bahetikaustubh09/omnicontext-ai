@@ -1,0 +1,28 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f8fafc; color: #0f172a; padding: 24px; font-size: 14px; line-height: 1.6; }
+.top-bar { position: sticky; top: 0; z-index: 999; background: #1e293b; color: #f8fafc; padding: 12px 24px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+.brand { font-size: 15px; }
+.actions { display: flex; gap: 10px; }
+.btn-pdf { background: #2563eb; color: #ffffff; border: none; padding: 10px 20px; font-weight: 600; border-radius: 6px; cursor: pointer; font-size: 14px; transition: background 0.15s; }
+.btn-pdf:hover { background: #1d4ed8; }
+.btn-close { background: #475569; color: #f8fafc; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.btn-close:hover { background: #334155; }
+.report-container { max-width: 900px; margin: 0 auto; background: #ffffff; padding: 40px; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+.report-header { border-bottom: 2px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 24px; }
+.report-title { font-size: 24px; color: #0f172a; margin-bottom: 8px; word-break: break-word; }
+.report-meta { display: flex; gap: 18px; flex-wrap: wrap; color: #64748b; font-size: 13px; }
+.turn-card { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 18px; overflow: hidden; page-break-inside: avoid; }
+.turn-user { border-left: 4px solid #2563eb; background: #fafcff; }
+.turn-assistant { border-left: 4px solid #10b981; background: #ffffff; }
+.turn-header { background: #f1f5f9; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; }
+.turn-body { padding: 16px; word-break: break-word; }
+pre { background: #0f172a; color: #f8fafc; padding: 14px; border-radius: 6px; overflow-x: auto; margin: 12px 0; font-family: Consolas, Monaco, monospace; font-size: 13px; }
+code { background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-family: Consolas, Monaco, monospace; font-size: 12px; }
+pre code { background: transparent; padding: 0; color: #f8fafc; }
+.report-footer { text-align: center; margin-top: 40px; padding-top: 16px; border-top: 1px solid #e2e8f0; color: #94a3b8; font-size: 12px; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: white !important; padding: 0 !important; }
+  .report-container { box-shadow: none !important; padding: 0 !important; max-width: 100% !important; margin: 0 !important; }
+  .turn-card { page-break-inside: avoid !important; border: 1px solid #cbd5e1 !important; margin-bottom: 14px !important; }
+}
